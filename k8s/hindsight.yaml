@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sci-pipeline
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hindsight-data
+  namespace: sci-pipeline
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hindsight-server
+  namespace: sci-pipeline
+  labels:
+    app: hindsight-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hindsight-server
+  template:
+    metadata:
+      labels:
+        app: hindsight-server
+    spec:
+      containers:
+        - name: hindsight
+          image: ghcr.io/vectorize-io/hindsight:latest
+          ports:
+            - containerPort: 8888
+              name: http
+          env:
+            - name: HINDSIGHT_BANK_ID
+              value: "sci-pipeline"
+            - name: HINDSIGHT_DATA_DIR
+              value: "/var/lib/hindsight"
+            - name: HINDSIGHT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sci-pipeline-secrets
+                  key: hindsight-api-key
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sci-pipeline-secrets
+                  key: openai-api-key
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/hindsight
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: hindsight-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hindsight-service
+  namespace: sci-pipeline
+spec:
+  selector:
+    app: hindsight-server
+  ports:
+    - name: http
+      port: 8888
+      targetPort: 8888
+  type: ClusterIP

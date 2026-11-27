@@ -1,0 +1,18 @@
+{
+    "dockerPodmanStudio.composeCommandStyle": "auto",
+    "dockerPodmanStudio.inPod": "default",
+    "dockerPodmanStudio.machineName": "podman-machine-default",
+    "dockerPodmanStudio.pollingInterval": 2500,
+    "dockerPodmanStudio.logBufferSize": 5000,
+    "dockerPodmanStudio.longOperationTimeoutMinutes": 60,
+    "dockerPodmanStudio.autoDetectFiles": true,
+    "dockerPodmanStudio.confirmDeletions": true,
+    "dockerPodmanStudio.logsOutput": "studio",
+    "dockerPodmanStudio.enablePushCommand": true,
+    "dockerPodmanStudio.pushDefaultRegistry": "",
+    "dockerPodmanStudio.registryProvider": "dockerhub",
+    "dockerPodmanStudio.registryUrl": "",
+    "dockerPodmanStudio.registryAuthType": "engineCli",
+    "dockerPodmanStudio.registryUsername": "",
+    "dockerPodmanStudio.registryAutoLogin": true
+}

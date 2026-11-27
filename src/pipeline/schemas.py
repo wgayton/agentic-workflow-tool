@@ -1,0 +1,118 @@
+"""Pydantic v2 contract schemas for Phase 2 Research & DAG Planning."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, Field, model_validator
+
+
+class Citation(BaseModel):
+    source_id: str = Field(..., description="arXiv ID, DOI, PubMed ID, or canonical URL")
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    excerpt: str = Field(..., description="Verified supporting claim or derivation quote")
+
+
+class VerifiedEquation(BaseModel):
+    symbol: str = Field(..., description="Identifier such as 'navier_stokes_momentum'")
+    expression_plaintext: str = Field(..., description="Canonical equation in plain/Unicode notation")
+    variables: dict[str, str] = Field(default_factory=dict, description="Symbol -> physical units & definition")
+    tolerance_abs: float = Field(default=1e-6, gt=0.0)
+    tolerance_rel: float = Field(default=1e-5, gt=0.0)
+    citation_id: str
+
+
+class DatasetSchemaSpec(BaseModel):
+    dataset_name: str
+    format: Literal["parquet", "csv", "hdf5", "zarr", "json"]
+    columns: dict[str, str] = Field(..., description="Column name -> expected dtype / Pandera check")
+    invariants: list[str] = Field(default_factory=list)
+
+
+class ResearchBrief(BaseModel):
+    """Schema-validated output emitted by the LangGraph Research & Synthesis node."""
+
+    brief_id: str
+    research_question: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    summary: str
+    methodology_steps: list[str] = Field(..., min_length=1)
+    equations: list[VerifiedEquation] = Field(default_factory=list)
+    dataset_schemas: list[DatasetSchemaSpec] = Field(default_factory=list)
+    citations: list[Citation] = Field(..., min_length=1)
+    negative_constraints: list[str] = Field(
+        default_factory=list,
+        description="Known pitfalls or failed approaches recalled from Hindsight bank_id=sci-pipeline",
+    )
+
+    @model_validator(mode="after")
+    def validate_equation_citations(self) -> ResearchBrief:
+        known_ids = {c.source_id for c in self.citations}
+        for eq in self.equations:
+            if eq.citation_id not in known_ids:
+                raise ValueError(
+                    f"Equation '{eq.symbol}' references unknown citation_id '{eq.citation_id}'"
+                )
+        return self
+
+
+class GateRequirement(BaseModel):
+    gate_type: Literal["pytest", "pandera", "hypothesis", "ruff", "mypy"]
+    target_path: str
+    description: str
+
+
+class WorkflowTaskNode(BaseModel):
+    task_id: str = Field(..., pattern=r"^task-[a-z0-9-]+$")
+    title: str
+    description: str
+    depends_on: list[str] = Field(default_factory=list)
+    target_files: list[str] = Field(..., min_length=1)
+    gate_files: list[str] = Field(..., min_length=1)
+    gates: list[GateRequirement] = Field(..., min_length=1)
+    sandbox_mode: Literal["implement", "verify"] = "implement"
+
+
+class WorkflowDAG(BaseModel):
+    """Acyclic task graph compiled into workflow.yaml and GitHub Issues."""
+
+    workflow_name: str
+    brief_id: str
+    hindsight_bank_id: str = "sci-pipeline"
+    tasks: list[WorkflowTaskNode] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def validate_acyclic_dag(self) -> WorkflowDAG:
+        task_map = {t.task_id: t for t in self.tasks}
+        if len(task_map) != len(self.tasks):
+            raise ValueError("Duplicate task_id detected in WorkflowDAG")
+
+        for task in self.tasks:
+            for dep in task.depends_on:
+                if dep not in task_map:
+                    raise ValueError(f"Task '{task.task_id}' depends on unknown task '{dep}'")
+                if dep == task.task_id:
+                    raise ValueError(f"Task '{task.task_id}' cannot depend on itself")
+
+        # Kahn's algorithm cycle detection
+        in_degree = {t.task_id: len(t.depends_on) for t in self.tasks}
+        dependents: dict[str, list[str]] = {t.task_id: [] for t in self.tasks}
+        for t in self.tasks:
+            for dep in t.depends_on:
+                dependents[dep].append(t.task_id)
+
+        queue = [tid for tid, deg in in_degree.items() if deg == 0]
+        visited = 0
+        while queue:
+            curr = queue.pop(0)
+            visited += 1
+            for nxt in dependents[curr]:
+                in_degree[nxt] -= 1
+                if in_degree[nxt] == 0:
+                    queue.append(nxt)
+
+        if visited != len(self.tasks):
+            raise ValueError("Cycle detected in WorkflowDAG dependencies")
+        return self

@@ -1,0 +1,33 @@
+{
+  "task_id": "task-01-solver",
+  "title": "Implement Mass-Conserving ODE Stepper",
+  "target_module": "src/models/ode_stepper.py",
+  "test_file": "tests/gates/test_scientific_gates.py",
+  "numerical_tolerances": {
+    "INV-001": {
+      "equation": "sum(y_next) == sum(y_prev)",
+      "rtol": 1e-10,
+      "atol": 1e-12,
+      "domain_constraints": "y >= 0, dt > 0"
+    }
+  },
+  "dataframe_contracts": {
+    "trajectory_output": {
+      "time": "float64",
+      "state_a": "float64",
+      "state_b": "float64",
+      "total_mass": "float64"
+    }
+  },
+  "required_symbols": [
+    "step_conserving_ode",
+    "integrate_trajectory"
+  ],
+  "forbidden_imports": [
+    "subprocess",
+    "os.system",
+    "requests",
+    "urllib"
+  ],
+  "max_runtime_seconds": 60
+}

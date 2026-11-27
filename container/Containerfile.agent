@@ -1,0 +1,53 @@
+# Containerfile.agent
+# Base sandbox image for Research & Scientific Coding Agentic Pipeline
+# Compatible with rootless Podman and Kubernetes
+
+FROM docker.io/library/python:3.11-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_SYSTEM_PYTHON=1 \
+    UV_COMPILE_BYTECODE=1 \
+    HOME=/workspace
+
+# Install minimal system dependencies + Node.js 20 LTS (for OpenCode / TypeScript gate-guard hooks)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    gnupg \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install uv for fast deterministic Python environment management
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+# Pre-bake scientific Python stack, deterministic gate runners, and linters
+RUN uv pip install --no-cache \
+    numpy \
+    scipy \
+    pandas \
+    pandera \
+    hypothesis \
+    pytest \
+    pytest-timeout \
+    pytest-cov \
+    ruff \
+    mypy \
+    pydantic \
+    langgraph \
+    httpx
+
+# Pre-install OpenCode CLI / TypeScript runtime tools globally so zero network is needed at runtime
+RUN npm install -g opencode-ai typescript tsx && npm cache clean --force
+
+# Create unprivileged workspace directory
+RUN mkdir -p /workspace /tmp/uv-cache && chmod -R 777 /workspace /tmp/uv-cache
+
+WORKDIR /workspace
+
+# Default command runs deterministic gate verification offline
+CMD ["pytest", "tests/gates/", "--timeout=60"]

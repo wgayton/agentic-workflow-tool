@@ -1,0 +1,124 @@
+# sandbox-pod.yaml
+# Unified OCI Pod manifest compatible with:
+#   1. Local rootless Podman: `podman play kube sandbox-pod.yaml`
+#   2. Kubernetes CI / Cluster execution: `kubectl apply -f sandbox-pod.yaml`
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sci-agent-sandbox
+  labels:
+    app: agentic-workflow-tool
+    component: worktree-sandbox
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    # 1. Primary Agent & Gate Execution Container (Zero Direct Secrets)
+    - name: agent-runner
+      image: localhost/sci-agent-sandbox:latest
+      imagePullPolicy: IfNotPresent
+      workingDir: /workspace
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          echo "Running deterministic gate suite in isolated sandbox..."
+          ruff check src/ tests/ && mypy src/ && pytest tests/gates/ --timeout=60
+      env:
+        - name: HINDSIGHT_MCP_URL
+          value: "http://127.0.0.1:8080/mcp"
+        - name: GITHUB_MCP_URL
+          value: "http://127.0.0.1:8081/mcp"
+        - name: HTTP_PROXY
+          value: "http://127.0.0.1:8888"
+        - name: HTTPS_PROXY
+          value: "http://127.0.0.1:8888"
+        - name: NO_PROXY
+          value: "127.0.0.1,localhost"
+        - name: UV_CACHE_DIR
+          value: "/tmp/uv-cache"
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      resources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "2000m"
+          memory: "4Gi"
+      volumeMounts:
+        - name: worktree-src
+          mountPath: /workspace
+        - name: gates-ro
+          mountPath: /workspace/tests/gates
+          readOnly: true
+        - name: specs-ro
+          mountPath: /workspace/specs
+          readOnly: true
+        - name: tmp-ephemeral
+          mountPath: /tmp
+
+    # 2. MCP Sidecar Container (Holds Scoped Secrets Outside Agent Container)
+    - name: mcp-sidecar
+      image: localhost/sci-agent-sandbox:latest
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          echo "MCP Sidecar ready on 127.0.0.1:8080 (Hindsight) & 127.0.0.1:8081 (GitHub)"
+          sleep infinity
+      env:
+        - name: HINDSIGHT_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: sci-pipeline-secrets
+              key: hindsight_api_key
+              optional: true
+        - name: GITHUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: sci-pipeline-secrets
+              key: github_token
+              optional: true
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+      volumeMounts:
+        - name: tmp-ephemeral
+          mountPath: /tmp
+
+  volumes:
+    # For local Podman, override or substitute WORKTREE_PATH before `podman play kube`
+    # For Kubernetes, replace hostPath with persistentVolumeClaim or git-sync emptyDir
+    - name: worktree-src
+      hostPath:
+        path: ./worktree
+        type: Directory
+    - name: gates-ro
+      hostPath:
+        path: ./worktree/tests/gates
+        type: Directory
+    - name: specs-ro
+      hostPath:
+        path: ./worktree/specs
+        type: Directory
+    - name: tmp-ephemeral
+      emptyDir:
+        medium: Memory
+        sizeLimit: 512Mi
