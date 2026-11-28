@@ -111,7 +111,12 @@ def render(data: str, action: str, ip: str, hostname: str) -> str:
             block.append(entry)
             lines[b + 1 : e] = block
     elif action == "remove":
-        b, e = block_bounds(lines)
+        try:
+            b, e = block_bounds(lines)
+        except HelperError:
+            raise HelperError(
+                f"hostname {hostname!r} not found: no managed block exists yet in the hosts file"
+            ) from None
         before = lines[b + 1 : e]
         after = [ln for ln in before if hostname not in ln.split()]
         if len(after) == len(before):
@@ -163,13 +168,20 @@ def mutate(hosts_path: str, action: str, ip: str, hostname: str) -> None:
         os.close(lock_fd)
 
 
-def cmd_list() -> int:
-    with open(HOSTS, "r", encoding="utf-8") as fh:
+def list_entries(hosts_path: str = HOSTS) -> list[str]:
+    """Entries inside the managed block; no block yet -> empty (not an error)."""
+    with open(hosts_path, "r", encoding="utf-8") as fh:
         lines = fh.read().splitlines()
-    b, e = block_bounds(lines)
-    for ln in lines[b + 1 : e]:
-        if ln.strip():
-            print(ln)
+    try:
+        b, e = block_bounds(lines)
+    except HelperError:
+        return []
+    return [ln for ln in lines[b + 1 : e] if ln.strip()]
+
+
+def cmd_list() -> int:
+    for ln in list_entries():
+        print(ln)
     return 0
 
 
@@ -227,6 +239,20 @@ def selftest() -> int:
             lambda: mutate(hosts_path, "remove", "", good),
         )
         check("remove missing", lambda: mutate(hosts_path, "remove", "", good), expect_error=True)
+
+        no_block = os.path.join(td, "hosts-noblock")
+        with open(no_block, "w", encoding="utf-8") as fh:
+            fh.write(base)
+        if list_entries(no_block) == []:
+            print("PASS list without block returns empty (not an error)")
+        else:
+            print("FAIL list without block returns empty")
+            failures += 1
+        if list_entries(hosts_path) == []:
+            print("PASS list after remove is empty")
+        else:
+            print("FAIL list after remove is empty")
+            failures += 1
 
         with open(hosts_path, "r", encoding="utf-8") as fh:
             final = fh.read()

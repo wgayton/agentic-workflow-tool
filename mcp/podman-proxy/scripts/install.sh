@@ -100,7 +100,12 @@ phase_sudo() {
   info "running helper selftest"
   "$HELPER_DIR/hosts-helper" selftest
   info "verifying sudo path"
-  sudo -n "$HELPER_DIR/hosts-helper" list && info "hosts helper ready"
+  if sudo -n "$HELPER_DIR/hosts-helper" list >/dev/null 2>&1; then
+    info "hosts helper ready (passwordless sudo verified)"
+  else
+    warn "sudo path verification failed; re-run with --sudo after fixing the error above"
+    exit 1
+  fi
 }
 
 phase_uninstall() {
