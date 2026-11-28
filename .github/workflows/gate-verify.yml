@@ -24,11 +24,20 @@ jobs:
 
       - name: Verify gate immutability
         if: github.event_name == 'pull_request'
+        env:
+          PR_LABELS: "${{ join(github.event.pull_request.labels.*.name, ',') }}"
         run: |
+          # Gate/spec changes are only permitted through a reviewed `gate-amendment` PR
+          # (see docs/04_Deterministic_Gates_and_Test_Harness.md -> "Amendment procedure").
+          if [[ ",$PR_LABELS," == *",gate-amendment,"* ]]; then
+            echo "::notice::gate-amendment label present - immutability check waived (requires review)."
+            exit 0
+          fi
           CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- tests/gates/ specs/)
           if [ -n "$CHANGED" ]; then
             echo "::error::Implementation PR modified protected gate or spec files:"
             echo "$CHANGED"
+            echo "::error::If this is an intentional gate change, add the gate-amendment label and request review (docs/04)."
             exit 1
           fi
 
