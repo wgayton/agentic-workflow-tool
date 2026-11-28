@@ -1,10 +1,11 @@
 # Local Lab Installation Guide: Research & Scientific Coding Agentic Pipeline
 
-Deploy the pipeline on a single local machine (Linux / WSL2). Everything in
-**Part 1–5** was executed and verified on a Fedora 45 host (rootless Podman 6.2,
-Python 3.11 via `uv`); **Part 6–7** (Kubernetes + Hindsight, MCP live) is written
-from the manifests and is marked *unverified here* — there was no reachable
-cluster on that machine.
+Deploy the pipeline on a single local machine (Linux / WSL2). Parts **1–5** were
+executed and verified on a Fedora 45 host (rootless Podman 6.2, Python 3.11 via
+`uv`); **Part 6** (Kubernetes + Hindsight manifests) is written from the manifests
+and remains *unverified here*; **Part 7** MCP connectivity was live-verified on
+2026-11-28 (`hindsight`, `github` via `bunx`, and the `podman-proxy` server — see
+Part 11).
 
 > TL;DR: clone → `uv venv` + `pip install -e ".[dev]"` → build the sandbox image
 > → `scripts/gates/verify_task.sh <task_id>` (host) or
@@ -138,10 +139,13 @@ bunx tsc --noEmit -p tsconfig.json             # gate-guard compiles
 bun test ./tests/plugins/gate_guard.test.ts    # 4 pass / 17 assertions
 ```
 
-MCP endpoints come from env: `HINDSIGHT_MCP_URL` (e.g. `http://127.0.0.1:30888/mcp`
-if you expose Hindsight via NodePort), `HINDSIGHT_API_KEY`, `GITHUB_TOKEN`.
-A GitHub MCP server additionally needs Node/npm on the host (`npx -y
-@modelcontextprotocol/server-github`).
+MCP endpoints come from env: `HINDSIGHT_MCP_URL`, `HINDSIGHT_API_KEY`,
+`GITHUB_TOKEN`. `opencode.json` uses the OpenCode **V2** shape: servers under
+`mcp.servers`, `{env:NAME}` substitution (the older `${env:}` form is *not*
+substituted), and `protocol: "legacy"` for classic stdio servers. There is no
+Node/npm on this host — the GitHub MCP runs via `bunx -y
+@modelcontextprotocol/server-github`. Verified connected 2026-11-28
+(`opencode mcp list`).
 
 ## 8. Run the pipeline (lab mode, no LLM credentials needed)
 
@@ -181,3 +185,75 @@ bash scripts/gates/verify_task.sh task-01-solver && echo "gates: OK"            
   rootless socket is `unix://$XDG_RUNTIME_DIR/podman/podman.sock`.
 - **Red-phase gate PRs** are intentionally red; see `docs/04_Deterministic_Gates_and_Test_Harness.md`
   §5 for the amendment procedure before touching `tests/gates/**` or `specs/**`.
+
+## 11. Name-based reverse proxy for podman services (podman-proxy MCP) — *verified 2026-11-28*
+
+Name-based routing to rootless podman services:
+`https://<name>.home.arpa` → `/etc/hosts` (name resolution) → `127.0.0.1:443` →
+caddy (Host-header routing) → podman container. Managed through MCP tools
+(`proxy_add/update/remove/status`, `hosts_*`, `containers_list`; every mutator has
+`dry_run`, every change is journaled to `~/.local/state/sci-proxy/journal.jsonl`).
+Design + security model: [`mcp/podman-proxy/README.md`](../mcp/podman-proxy/README.md)
+(issue #45, PR #46).
+
+Correct install sequence (exactly what was executed and verified on this host):
+
+```bash
+# 0. prerequisites (verify before starting)
+podman info --format '{{.Host.Security.Rootless}}'   # → true
+sysctl net.ipv4.ip_unprivileged_port_start           # → ≤ 80, so rootless caddy binds 80/443 (no sysctl change needed here)
+bun --version                                        # MCP runtime; no Node/npm on this host
+ls ~/.config/containers/systemd/caddy.container      # pre-existing caddy quadlet is reused, not replaced
+
+# 1. phase 1 — user-level: sites/ layout + Caddyfile import + caddy image + quadlet start
+bash mcp/podman-proxy/scripts/install.sh
+
+# 2. phase 2 — one-time privileged step (prompts for password): hosts helper + sudoers drop-in
+bash mcp/podman-proxy/scripts/install.sh --sudo
+
+# 3. MCP registration — already in opencode.json (V2 mcp.servers, protocol "legacy"); opencode hot-reloads it
+opencode mcp list                                    # → podman-proxy: connected
+
+# 4. verification
+sudo -n /usr/local/lib/sci-proxy/hosts-helper list   # → managed hosts block (empty is fine)
+curl -sk --resolve demo.home.arpa:443:127.0.0.1 https://demo.home.arpa/   # caddy answers (TLS + routing live)
+```
+
+Adding a service (agent tool call, or its manual equivalent):
+
+```
+proxy_add  { hostname: "myapp", target: "myapp-container:8080" }
+# → sites/myapp.home.arpa.caddy (tls internal) + hosts entry + caddy validate/reload + curl probe
+# target forms: "container", "container:port", "host:publishedPort"; remove with proxy_remove
+```
+
+Gotchas that shaped the implementation — each was hit live and fixed:
+
+- **Quadlet units are systemd generators.** `systemctl --user enable caddy.service`
+  fails with *"transient or generated"*. Use `daemon-reload` + `start`; boot
+  enablement comes from the `[Install]` section inside the `.container` file.
+- **The caddy container must see `sites/`.** The original quadlet mounted only the
+  Caddyfile, so `import sites/*.caddy` matched nothing *inside the container* —
+  caddy logged `config is unchanged` on reload and never issued certificates while
+  validation kept passing. Fix (install.sh, idempotent): mount
+  `Volume=%h/containers/caddy/sites:/etc/caddy/sites:Z` and keep a comments-only
+  `sites/000-placeholder.caddy` so the glob always matches.
+- **Pasta networking (podman 6 default) changes upstream math.**
+  `NetworkSettings.Networks` is `null` for pasta containers; membership must be
+  read from `podman network inspect <net>` (`.Containers`). A default-network
+  (pasta) container is reachable only via its **published host port** through
+  `host.containers.internal` (`169.254.1.2`); container-DNS upstreams
+  (`app1-container:8080` style) require a **shared user-defined network** — the
+  MCP runs `podman network connect` automatically when needed.
+- **`systemctl disable` does not remove a quadlet container** — the generator
+  recreates it on next reload/boot. Full removal: stop, `podman rm`, move the
+  `.container` file aside, `daemon-reload` (done for `searxng` on 2026-11-28;
+  unit preserved as `searxng.container.removed`).
+- **Hand-rolled MCP stdio servers** (if you add more): register with
+  `protocol: "legacy"`, answer unknown requests with JSON-RPC `-32601` so
+  capability probes fail fast, and drain in-flight tool calls on stdin EOF before
+  exiting — otherwise piped sessions lose responses.
+
+Uninstall: `bash mcp/podman-proxy/scripts/install.sh --uninstall` (removes the
+sudoers rule + helper; sites and hosts entries persist; caddy is left running as
+shared infrastructure).
