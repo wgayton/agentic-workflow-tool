@@ -25,9 +25,43 @@
   ],
   "forbidden_imports": [
     "subprocess",
-    "os.system",
+    "os",
+    "urllib",
+    "socket",
+    "http",
     "requests",
-    "urllib"
+    "httpx",
+    "importlib",
+    "ctypes",
+    "multiprocessing",
+    "xmlrpc",
+    "ftplib",
+    "smtplib",
+    "telnetlib",
+    "asyncio"
   ],
-  "max_runtime_seconds": 60
+  "max_runtime_seconds": 60,
+  "forbidden_calls": [
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "breakpoint",
+    "os.system",
+    "os.popen",
+    "os.execv",
+    "os.execve",
+    "os.execvp",
+    "os.spawnv",
+    "os.spawnl",
+    "os.posix_spawn",
+    "os.startfile",
+    "importlib.import_module",
+    "subprocess.run",
+    "subprocess.call",
+    "subprocess.Popen",
+    "subprocess.check_call",
+    "subprocess.check_output",
+    "urllib.request.urlopen"
+  ]
 }
