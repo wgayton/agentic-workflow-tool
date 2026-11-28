@@ -2,18 +2,26 @@
   "$schema": "https://opencode.ai/config.json",
   "plugin": ["./.opencode/plugins/gate-guard.ts"],
   "mcp": {
-    "hindsight": {
-      "type": "remote",
-      "url": "${env:HINDSIGHT_MCP_URL}",
-      "headers": {
-        "Authorization": "Bearer ${env:HINDSIGHT_API_KEY}"
-      }
-    },
-    "github": {
-      "type": "local",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
-      "environment": {
-        "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_TOKEN}"
+    "servers": {
+      "hindsight": {
+        "type": "remote",
+        "url": "{env:HINDSIGHT_MCP_URL}",
+        "headers": {
+          "Authorization": "Bearer {env:HINDSIGHT_API_KEY}"
+        }
+      },
+      "github": {
+        "type": "local",
+        "command": ["bunx", "-y", "@modelcontextprotocol/server-github"],
+        "environment": {
+          "GITHUB_PERSONAL_ACCESS_TOKEN": "{env:GITHUB_TOKEN}"
+        }
+      },
+      "podman-proxy": {
+        "type": "local",
+        "command": ["bun", "run", "mcp/podman-proxy/src/index.ts"],
+        "cwd": ".",
+        "protocol": "legacy"
       }
     }
   }

@@ -85,6 +85,8 @@ agentic-workflow-tool/
 ├── container/
 │   ├── Containerfile.agent         # sandbox image (Python 3.11 + scientific stack + Node/OpenCode)
 │   └── sandbox-pod.yaml            # unified OCI pod manifest (podman play kube / kubectl)
+├── mcp/
+│   └── podman-proxy/               # MCP server: name-based Caddy routes + /etc/hosts mgmt (issue #45)
 ├── k8s/hindsight.yaml              # Hindsight memory service (namespace sci-pipeline)
 ├── scripts/
 │   ├── gates/verify_task.sh        # deterministic one-shot gate runner per task
@@ -210,6 +212,7 @@ sandbox image build, `opencode.json`, GitHub settings — several passed on the 
 | `tests/gates/**` | deterministic gates | **No** |
 | `src/**` | implementation & orchestration | Yes |
 | `container/**`, `k8s/**`, `scripts/**` | sandbox + deploy | Yes |
+| `mcp/podman-proxy/**` | local-lab MCP: Caddy site routes + hosts-file entries (`.home.arpa`) | Yes |
 | `docs/06_Project_Plan_and_Acceptance_Criteria.md` | the plan + acceptance criteria | Yes (keep current) |
 | `pyproject.toml`, `package.json`, `tsconfig.json` | deps/tooling | Yes |
 
