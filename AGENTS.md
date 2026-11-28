@@ -34,14 +34,16 @@ criteria in [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_
 
 ## 2. Current status (verify before relying on it)
 
-| Area | State |
+| Area | State (2026-11-28) |
 |---|---|
-| `task-01-solver` (mass-conserving ODE stepper) | **GREEN** — `src/models/ode_stepper.py` implemented, all 4 gate tests pass |
-| Pipeline code (`src/pipeline/`) | Repaired on `main` (syntax/import fixes); `run_pipeline --help` works; end-to-end loop not yet exercised |
-| Sandbox image `localhost/sci-agent-sandbox:latest` | **Not built on every machine** — build per `docs/INSTALL_GUIDE.md` |
-| Hindsight / MCP servers | Deployable via `k8s/hindsight.yaml`; live wiring tracked in #18 |
-| Red-phase gate authoring, gate-guard registration, AST hardening, worktree ordering | **Open** — issues #13–#16 under epic #12 |
-| Repo + board | `main` protected, requires `Gate Verification`; labels + Project fields exist |
+| `task-01-solver` | **GREEN** — gates pass locally **and** offline inside the sandbox pod (26 passed) |
+| Gates suite | 90 pytest tests green (`ruff` + `mypy` + `tests/`), incl. red-phase generator, pre-flight verdicts, AST hardening, Hindsight, research fail-closed |
+| Epic #12 work items | **#13, #14, #15, #16, #17, #18, #19, #20 merged** (PRs #27–#33); #22 code merged (PR #34); #23 verified end-to-end |
+| End-to-end dispatch | Verified: fresh worktree from `main` → pre-flight **CORRECT_RED** → offline Podman verify RED → implemented → verify **GREEN** → broken impl classified `NUMERICAL_INVARIANT` → gate tampering detected. Remaining boundary: `opencode run` implement step needs LLM credentials |
+| Sandbox image | Builds locally (`podman build -f container/Containerfile.agent`); verified running the full gate suite in a pod (needs `chcon` on SELinux hosts, see `docs/SANDBOX_README.md`) |
+| Hindsight | Client + env contract implemented (#18); REST paths marked **unverified against a live deployment** |
+| Lab-mode plan-only | `run_pipeline --plan-only --brief-json <file>` runs deterministically and emits validated artifacts (#22) |
+| Repo + board | `main` protected (required check `Gate Verification`); labels incl. `priority:P0/P1/P2`, `chore`, `gate-amendment`; Projects v2 fields + items synced |
 
 **Always confirm** against `git log`/the board before assuming; if this file disagrees with the
 repository, fix this file in the same PR.
