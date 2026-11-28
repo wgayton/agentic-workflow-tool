@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field
 
+from src.pipeline.gate_authoring import author_gate_tests, verify_mapping
 from src.pipeline.schemas import ResearchBrief, WorkflowDAG, WorkflowTaskNode
 
 
@@ -38,8 +39,15 @@ def compile_task_artifacts(
     brief: ResearchBrief,
     specs_root: Path = Path("specs"),
     gates_root: Path = Path("tests/gates"),
+    author_gates: bool = True,
+    overwrite_gates: bool = False,
 ) -> list[GateContract]:
-    """Emit ``spec.md`` and ``gate_contract.json`` for every task in the DAG."""
+    """Emit ``spec.md`` and ``gate_contract.json`` for every task in the DAG.
+
+    When ``author_gates`` is true (Phase 3.2), a deterministic red-phase gate
+    suite is written to ``tests/gates/test_<task_id>.py`` unless that file
+    already exists (``overwrite_gates`` must be set to intentionally regenerate).
+    """
     specs_root.mkdir(parents=True, exist_ok=True)
     gates_root.mkdir(parents=True, exist_ok=True)
 
@@ -87,6 +95,20 @@ def compile_task_artifacts(
 
         spec_md = _render_spec_markdown(task=task, contract=contract, brief=brief)
         (task_dir / "spec.md").write_text(spec_md, encoding="utf-8")
+
+        if author_gates:
+            gate_path = gates_root / f"test_{task.task_id.replace('-', '_')}.py"
+            if gate_path.exists() and not overwrite_gates:
+                existing = gate_path.read_text(encoding="utf-8")
+                unmapped = verify_mapping(task, contract.model_dump(), existing)
+                if unmapped:
+                    raise ValueError(
+                        f"Existing gate for {task.task_id} has unmapped contract "
+                        f"entries: {unmapped}. Re-author deliberately "
+                        "(PIPELINE_PHASE=GATE_AUTHORING, overwrite_gates=True)."
+                    )
+            else:
+                author_gate_tests(task=task, contract=contract.model_dump(), gates_root=gates_root)
 
     return contracts
 

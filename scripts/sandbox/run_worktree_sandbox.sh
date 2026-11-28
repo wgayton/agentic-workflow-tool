@@ -6,10 +6,10 @@ set -euo pipefail
 
 TASK_ID="${1:-}"
 WORKTREE_PATH="${2:-}"
-MODE="${3:-verify}" # 'implement' (network allowlisted) | 'verify' (strict --network=none)
+MODE="${3:-verify}" # 'gate_authoring' | 'implement' (network allowlisted) | 'verify' (strict --network=none)
 
 if [[ -z "${TASK_ID}" || -z "${WORKTREE_PATH}" ]]; then
-  echo "Usage: $0 <TASK_ID> <WORKTREE_PATH> [implement|verify]" >&2
+  echo "Usage: $0 <TASK_ID> <WORKTREE_PATH> [gate_authoring|implement|verify]" >&2
   exit 1
 fi
 
@@ -36,7 +36,18 @@ echo "[Sandbox] Starting rootless Podman container '${CONTAINER_NAME}' in '${MOD
 NETWORK_ARGS=("--network=none")
 CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest tests/gates/ --timeout=60")
 
-if [[ "${MODE}" == "implement" ]]; then
+if [[ "${MODE}" == "gate_authoring" ]]; then
+  # Red-phase gate authoring: agent may write tests/gates/** and specs/**, never src/**.
+  NETWORK_ARGS=("--network=slirp4netns:allow_host_loopback=false")
+  AUTHORING_PROMPT="${TASK_PROMPT:-Read the gate contract under /workspace/specs/ and author the deterministic gate suite for this task. Do not write implementation code under /workspace/src/; the suite must fail against the unimplemented target (Red phase).}"
+  if [[ -n "${TASK_DIAGNOSTIC_FEEDBACK:-}" ]]; then
+    AUTHORING_PROMPT="${AUTHORING_PROMPT}
+
+Previous pre-flight diagnostics (tighten these gates):
+${TASK_DIAGNOSTIC_FEEDBACK}"
+  fi
+  CMD_ARGS=("opencode" "run" "${AUTHORING_PROMPT}")
+elif [[ "${MODE}" == "implement" ]]; then
   # In implement mode, allow outbound network via slirp4netns/pasta (host loopback blocked).
   # Combine with an HTTP_PROXY egress allowlist for LLM APIs & Hindsight MCP.
   NETWORK_ARGS=("--network=slirp4netns:allow_host_loopback=false")
@@ -64,7 +75,7 @@ podman run --rm "${TTY_ARGS[@]}" \
   -v "${ABS_WORKTREE}:/workspace:Z" \
   -v "${ABS_WORKTREE}/tests/gates:/workspace/tests/gates:ro,Z" \
   -v "${ABS_WORKTREE}/specs:/workspace/specs:ro,Z" \
-  -e PIPELINE_PHASE="${MODE}" \
+  -e PIPELINE_PHASE="${PIPELINE_PHASE:-${MODE}}" \
   -e TASK_ID="${TASK_ID}" \
   -e UV_CACHE_DIR=/tmp/uv-cache \
   "${IMAGE_NAME}" \

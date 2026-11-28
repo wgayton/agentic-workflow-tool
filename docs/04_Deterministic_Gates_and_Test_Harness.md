@@ -115,3 +115,52 @@ PR. There is exactly one sanctioned exception, and it is **reviewed and label-ga
 Issue #15 found real bypasses in the forbidden-import AST check (`os.system`, `urllib.request`,
 `socket`, `http.client`, `__import__`, `eval`/`exec`). Fixing a broken gate is legitimate — but it
 must be visible, reviewable, and impossible to smuggle into an implementation PR.
+
+## 6. Generated red-phase gates (Phase 3.2)
+
+`src/pipeline/gate_authoring.py` compiles each `WorkflowTaskNode` +
+`gate_contract.json` into `tests/gates/test_<task_id>.py` with one test per
+contract entry:
+
+| Contract entry | Generated test |
+|---|---|
+| `target_module` importable | `_load_target_module` -> fails with "Red-phase gate failure" while unimplemented |
+| `required_symbols` | `test_required_symbols_exist` |
+| `forbidden_imports` / `forbidden_calls` | `test_forbidden_imports_and_calls` (delegates to `gate_integrity`) |
+| `numerical_tolerances` / `dataframe_contracts` | markers in-file, asserted by `test_contract_markers_present` |
+| `max_runtime_seconds` | `test_import_and_smoke_call_runtime` |
+
+Authoring is idempotent: an existing gate file is never silently overwritten;
+`compile_task_artifacts` re-verifies that every contract entry is still mapped
+(`gate_authoring.verify_mapping`) and raises if not.
+
+## 7. Red-phase pre-flight verdicts (src/pipeline/preflight.py)
+
+`WorktreeDispatcher.verify_red_phase` now classifies the verify run instead of
+accepting any non-zero exit code:
+
+| Verdict | Meaning |
+|---|---|
+| `CORRECT_RED` | Gates failed because the target module is missing -> implementation may start |
+| `VACUOUS_GREEN` | Gates passed with no implementation -> gate suite is vacuous |
+| `NO_TESTS_COLLECTED` | pytest collected 0 tests (exit 5) |
+| `SCRIPT_MISSING` | exit 127 (launcher not found) |
+| `STATIC_ONLY_FAILURE` | only ruff/mypy failed; the suite never ran |
+| `GATE_FILE_MISSING` | no gate file in the worktree |
+| `UNKNOWN_FAILURE` | unrecognized failure; manual inspection |
+
+Only `CORRECT_RED` unlocks implementation; anything else raises
+`RedPhaseViolation` with the reason.
+
+## 8. Phase vocabulary
+
+| Phase | `PIPELINE_PHASE` | Sandbox mode | May write |
+|---|---|---|---|
+| Gate authoring | `GATE_AUTHORING` | `gate_authoring` | `tests/gates/**`, `specs/**` (never `src/**`) |
+| Implementation | `IMPLEMENTATION` | `implement` | `src/**` (never gates/specs) |
+| Verification | `VERIFY` | `verify` | nothing (read-only gates, `--network=none`) |
+
+The sandbox launcher (`scripts/sandbox/run_worktree_sandbox.sh`) accepts
+`gate_authoring` in addition to `implement`/`verify` and honours a caller-set
+`PIPELINE_PHASE`; `.opencode/plugins/gate-guard.ts` normalises the value to
+lower case before comparing.

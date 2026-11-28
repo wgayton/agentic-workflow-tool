@@ -12,7 +12,16 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.pipeline.preflight import RedPhaseReport, classify_red_phase
 from src.pipeline.schemas import WorkflowDAG, WorkflowTaskNode
+
+
+class RedPhaseViolation(RuntimeError):
+    """Raised when the pre-flight red-phase check fails or is vacuous."""
+
+    def __init__(self, report: RedPhaseReport) -> None:
+        super().__init__(f"Red-phase violation for `{report.task_id}`: {report.detail}")
+        self.report = report
 
 
 @dataclass(frozen=True)
@@ -85,17 +94,19 @@ class WorktreeDispatcher:
         extra_prompt: str | None = None,
     ) -> SandboxExecutionResult:
         """Execute ``implement`` or ``verify`` mode inside a rootless Podman container."""
-        if mode not in {"implement", "verify"}:
+        if mode not in {"gate_authoring", "implement", "verify"}:
             raise ValueError(f"Unsupported sandbox mode: {mode}")
         if not self.sandbox_script.exists():
             raise FileNotFoundError(f"Sandbox launcher not found: {self.sandbox_script}")
 
-        cmd = ["bash", str(self.sandbox_script), task_id, str(worktree_path), mode]
-        env = None
-        if extra_prompt:
-            import os
+        import os
 
-            env = os.environ.copy()
+        cmd = ["bash", str(self.sandbox_script), task_id, str(worktree_path), mode]
+        env = os.environ.copy()
+        env["PIPELINE_PHASE"] = {"gate_authoring": "GATE_AUTHORING",
+                                  "implement": "IMPLEMENTATION",
+                                  "verify": "VERIFY"}[mode]
+        if extra_prompt:
             env["TASK_DIAGNOSTIC_FEEDBACK"] = extra_prompt
 
         proc = subprocess.run(
@@ -114,18 +125,37 @@ class WorktreeDispatcher:
             stderr=proc.stderr,
         )
 
-    def verify_red_phase(self, task: WorkflowTaskNode, worktree_path: Path) -> None:
-        """Confirm that gate tests fail prior to implementation (Red-phase invariant)."""
+    def gate_file_for(self, task: WorkflowTaskNode, worktree_path: Path) -> Path:
+        """Path of the task's gate suite inside the worktree."""
+        for gate in task.gate_files:
+            candidate = worktree_path / gate
+            if candidate.exists():
+                return candidate
+        return worktree_path / (task.gate_files[0] if task.gate_files else "")
+
+    def preflight_red_phase(
+        self, task: WorkflowTaskNode, worktree_path: Path
+    ) -> RedPhaseReport:
+        """Classify the verify-mode run against the red-phase invariant."""
+        gate_file = self.gate_file_for(task, worktree_path)
         res = self.run_sandbox_mode(
             task_id=task.task_id,
             worktree_path=worktree_path,
             mode="verify",
         )
-        if res.passed:
-            raise RuntimeError(
-                f"Red-phase violation for `{task.task_id}`: gate tests passed before "
-                "implementation existed. Gate tests must fail initially."
-            )
+        return classify_red_phase(
+            task=task,
+            exit_code=res.exit_code,
+            stdout=res.stdout,
+            stderr=res.stderr,
+            gate_file_exists=gate_file.exists(),
+        )
+
+    def verify_red_phase(self, task: WorkflowTaskNode, worktree_path: Path) -> None:
+        """Confirm gates fail *for the right reason* before implementation (Red phase)."""
+        report = self.preflight_red_phase(task, worktree_path)
+        if not report.is_correct_red:
+            raise RedPhaseViolation(report)
 
     def assert_gates_unmodified(self, worktree_path: Path) -> None:
         """Verify git status shows zero changes in ``tests/gates/`` or ``specs/``."""

@@ -52,6 +52,11 @@ def main() -> int:
         action="store_true",
         help="Stop after Phase 2 & 3 (research_brief.json, workflow.yaml, and specs/).",
     )
+    parser.add_argument(
+        "--no-gate-authoring",
+        action="store_true",
+        help="Do not generate red-phase gate tests for new tasks (Phase 3.2).",
+    )
     args = parser.parse_args()
 
     # Phase 2: Research Synthesis -> research_brief.json -> workflow.yaml
@@ -67,8 +72,12 @@ def main() -> int:
     if args.create_issues:
         create_github_issues(workflow, dry_run=False)
 
-    # Phase 3: Compile spec.md and gate_contract.json per task
-    compile_task_artifacts(workflow=workflow, brief=brief)
+    # Phase 3: Compile spec.md, gate_contract.json and red-phase gate suite per task
+    compile_task_artifacts(
+        workflow=workflow,
+        brief=brief,
+        author_gates=not args.no_gate_authoring,
+    )
 
     if args.plan_only:
         print("Completed Phase 2 & 3 artifacts: research_brief.json, workflow.yaml, specs/")
@@ -79,9 +88,7 @@ def main() -> int:
     completed: set[str] = set()
 
     while len(completed) < len(workflow.tasks):
-        ready = dispatcher.get_ready_tasks(
-            workflow=workflow, completed_task_ids=completed
-        )
+        ready = dispatcher.get_ready_tasks(workflow=workflow, completed_task_ids=completed)
         if not ready:
             print("Pipeline halted: unresolved DAG dependencies.", file=sys.stderr)
             return 1
