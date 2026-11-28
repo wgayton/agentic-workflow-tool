@@ -1,0 +1,44 @@
+{
+  "task_id": "task-core-solver",
+  "title": "[queue-brief-001] Implement scientific solver (INV-EXCHANGE)",
+  "target_module": "src/solver.py",
+  "test_file": "tests/gates/test_solver_invariants.py",
+  "numerical_tolerances": {
+    "INV-EXCHANGE": {
+      "equation": "sum(y_next) == sum(y_prev)",
+      "rtol": 1e-10,
+      "atol": 1e-12,
+      "domain_constraints": "See spec.md"
+    }
+  },
+  "dataframe_contracts": {
+    "simulation_state": {
+      "step": "int64",
+      "time_s": "float64",
+      "state_a": "float64",
+      "state_b": "float64",
+      "total_mass": "float64"
+    }
+  },
+  "required_symbols": [
+    "solve"
+  ],
+  "forbidden_imports": [
+    "asyncio",
+    "ctypes",
+    "ftplib",
+    "http",
+    "httpx",
+    "importlib",
+    "multiprocessing",
+    "os",
+    "requests",
+    "smtplib",
+    "socket",
+    "subprocess",
+    "telnetlib",
+    "urllib",
+    "xmlrpc"
+  ],
+  "max_runtime_seconds": 60
+}
