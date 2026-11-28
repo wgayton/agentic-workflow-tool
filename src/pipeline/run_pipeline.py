@@ -57,12 +57,21 @@ def main() -> int:
         action="store_true",
         help="Do not generate red-phase gate tests for new tasks (Phase 3.2).",
     )
+    parser.add_argument(
+        "--brief-json",
+        help=(
+            "Deterministic lab mode: read a ResearchBrief JSON file instead of "
+            "calling the research LLM (still schema-validated, still fail-closed). "
+            "For reproducible plan-only runs; never a source of 'research'."
+        ),
+    )
     args = parser.parse_args()
 
     # Phase 2: Research Synthesis -> research_brief.json -> workflow.yaml
     brief: ResearchBrief = run_research_synthesis(
         query=args.query,
         output_path=Path("research_brief.json"),
+        brief_json=Path(args.brief_json) if args.brief_json else None,
     )
     workflow: WorkflowDAG = compile_workflow_dag(brief=brief)
     Path("workflow.yaml").write_text(

@@ -222,13 +222,24 @@ def run_research_synthesis(
     query: str,
     output_path: Path = Path("research_brief.json"),
     brief_id: str = "brief-001",
+    brief_json: Path | None = None,
 ) -> ResearchBrief:
     """Run the LangGraph research graph and persist the validated brief.
 
     Returns the Pydantic-validated ``ResearchBrief`` and writes it to
     ``output_path`` (root ``research_brief.json`` by default) so that Phase 2.2
     and Phase 3 can consume it.
+
+    ``brief_json`` selects deterministic lab mode: the brief is read from a file
+    and schema-validated (fail-closed) instead of calling the research LLM.
     """
+    if brief_json is not None:
+        # Deterministic lab mode: the brief is supplied and schema-validated;
+        # no synthesis call, no fabricated sources.
+        brief = ResearchBrief.model_validate_json(brief_json.read_text(encoding="utf-8"))
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(brief.model_dump_json(indent=2), encoding="utf-8")
+        return brief
     app = build_research_graph()
     result = app.invoke(
         {
@@ -236,10 +247,10 @@ def run_research_synthesis(
             "research_question": query,
         }
     )
-    brief: ResearchBrief = result["validated_brief"]
+    validated: ResearchBrief = result["validated_brief"]
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(brief.model_dump_json(indent=2), encoding="utf-8")
-    return brief
+    output_path.write_text(validated.model_dump_json(indent=2), encoding="utf-8")
+    return validated
 
 
 if __name__ == "__main__":
