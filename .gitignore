@@ -19,3 +19,7 @@ node_modules/
 
 # OS
 .DS_Store
+
+# bun (local verification tooling)
+bun.lock
+bun.lockb
