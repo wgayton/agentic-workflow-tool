@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from src.pipeline.gate_authoring import author_gate_tests, verify_mapping
+from src.pipeline.gate_integrity import FORBIDDEN_IMPORT_ROOTS
 from src.pipeline.schemas import ResearchBrief, WorkflowDAG, WorkflowTaskNode
 
 
@@ -28,9 +29,7 @@ class GateContract(BaseModel):
     numerical_tolerances: dict[str, dict[str, float | str]] = Field(default_factory=dict)
     dataframe_contracts: dict[str, dict[str, str]] = Field(default_factory=dict)
     required_symbols: list[str] = Field(default_factory=list)
-    forbidden_imports: list[str] = Field(
-        default_factory=lambda: ["subprocess", "os.system", "requests", "urllib"]
-    )
+    forbidden_imports: list[str] = Field(default_factory=lambda: sorted(FORBIDDEN_IMPORT_ROOTS))
     max_runtime_seconds: int = Field(default=60, ge=1, le=600)
 
 
