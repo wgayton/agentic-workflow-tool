@@ -171,10 +171,12 @@ interface UpstreamPlan {
 /**
  * Resolve a target to a caddy upstream string.
  * - host:port on loopback is rewritten to the host gateway (caddy runs in a container).
- * - container targets, in order of preference:
- *   1. shared netavark network with caddy  -> "<name>:<containerPort>"
+ * - container/pod targets, in order of preference:
+ *   1. shared netavark network with caddy  -> "<dnsName>:<port>"
  *   2. published host port                 -> "<gateway>:<hostPort>"
- *   3. connect caddy to the target network -> "<name>:<containerPort>"
+ *   3. connect caddy to the target network -> "<dnsName>:<port>"
+ * Containers inside a pod share the pod netns and register under the POD's DNS
+ * name (not the container name); network membership lives on the infra container.
  */
 async function resolveUpstream(target: Target, connect: boolean): Promise<UpstreamPlan> {
   const notes: string[] = [];
@@ -186,19 +188,33 @@ async function resolveUpstream(target: Target, connect: boolean): Promise<Upstre
     }
     return { upstream: `${target.host}:${target.port}`, notes };
   }
+
   const info = await podman.getContainer(target.name);
-  if (!info) {
-    throw new Error(`container "${target.name}" not found (see containers_list)`);
+  let dnsName = target.name;
+  let networks: string[];
+  let inPod = false;
+  if (info) {
+    const podName = await podman.containerPodName(target.name);
+    if (podName) {
+      inPod = true;
+      dnsName = podName;
+      networks = (await podman.podNetworks(podName)) ?? [];
+      notes.push(`"${target.name}" is in pod "${podName}"; its DNS name is "${podName}"`);
+    } else {
+      networks = info.networks.length > 0 ? info.networks : await podman.inspectNetworks(target.name);
+    }
+  } else {
+    const podNets = await podman.podNetworks(target.name);
+    if (!podNets) {
+      throw new Error(`container or pod "${target.name}" not found (see containers_list)`);
+    }
+    networks = podNets;
   }
-  if (info.state !== "running") {
-    throw new Error(`container "${target.name}" exists but is ${info.state}; start it first`);
-  }
-  const networks = info.networks.length > 0 ? info.networks : await podman.inspectNetworks(target.name);
 
   if (networks.includes("host")) {
     if (target.containerPort === undefined) {
       throw new Error(
-        `host-networked container "${target.name}" needs an explicit port: target "${target.name}:<port>"`,
+        `host-networked target "${target.name}" needs an explicit port: target "${target.name}:<port>"`,
       );
     }
     const gw = await podman.hostGateway();
@@ -208,20 +224,20 @@ async function resolveUpstream(target: Target, connect: boolean): Promise<Upstre
 
   const caddyNets = await podman.caddyNetworks();
   if (networks.some((n) => caddyNets.includes(n))) {
-    const port = target.containerPort ?? info.ports[0]?.containerPort ?? null;
+    const port = target.containerPort ?? info?.ports[0]?.containerPort ?? null;
     if (port === null) {
-      throw new Error(`no port given for "${target.name}"; pass target as "${target.name}:<containerPort>"`);
+      throw new Error(`no port given for "${target.name}"; pass target as "${target.name}:<port>"`);
     }
-    return { upstream: `${target.name}:${port}`, notes };
+    return { upstream: `${dnsName}:${port}`, notes };
   }
 
   const published = target.containerPort
-    ? info.ports.find((p) => p.containerPort === target.containerPort)
-    : info.ports[0];
+    ? info?.ports.find((p) => p.containerPort === target.containerPort)
+    : info?.ports[0];
   if (published) {
     const gw = await podman.hostGateway();
     notes.push(
-      `"${target.name}" shares no network with caddy; using its published host port ${published.hostPort} via ${gw}`,
+      `"${dnsName}" shares no network with caddy; using its published host port ${published.hostPort} via ${gw}`,
     );
     return { upstream: `${gw}:${published.hostPort}`, notes };
   }
@@ -229,14 +245,17 @@ async function resolveUpstream(target: Target, connect: boolean): Promise<Upstre
   const net = networks.find((n) => n !== "host" && n !== "none") ?? null;
   if (!net) {
     throw new Error(
-      `"${target.name}" is not attached to any named podman network and has no published ports. Recreate it with --network (e.g. web_net) or publish a port (-p), or give an explicit "<host>:<port>" target.`,
+      `"${dnsName}" is not attached to any named podman network and has no published ports. Recreate it with --network (e.g. web_net) or publish a port (-p), or give an explicit "<host>:<port>" target.`,
     );
+  }
+  if (inPod && target.containerPort === undefined) {
+    throw new Error(`pod targets need an explicit port: target "${target.name}:<port>"`);
   }
   if (!connect) {
     notes.push(
       `caddy is not on network "${net}"; would run: podman network connect ${net} ${config.CADDY_CONTAINER}`,
     );
-    return { upstream: `${target.name}:${target.containerPort ?? 80}`, notes };
+    return { upstream: `${dnsName}:${target.containerPort ?? 80}`, notes };
   }
   await podman.connectCaddyToNetwork(net);
   journal({
@@ -245,8 +264,8 @@ async function resolveUpstream(target: Target, connect: boolean): Promise<Upstre
     status: "ok",
     detail: { network: net, container: config.CADDY_CONTAINER },
   });
-  notes.push(`connected caddy to network "${net}" so "${target.name}" resolves`);
-  return { upstream: `${target.name}:${target.containerPort ?? 80}`, notes };
+  notes.push(`connected caddy to network "${net}" so "${dnsName}" resolves`);
+  return { upstream: `${dnsName}:${target.containerPort ?? 80}`, notes };
 }
 
 async function verifyRoute(fqdn: string): Promise<string> {

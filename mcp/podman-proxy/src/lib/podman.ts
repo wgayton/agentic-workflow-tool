@@ -89,14 +89,22 @@ export async function getContainer(name: string): Promise<ContainerInfo | null> 
 }
 
 /**
- * Netavark network membership of a container. Podman 6 pasta-mode containers
- * have NetworkSettings.Networks == null, so derive membership by scanning
- * networks (authoritative); NetworkMode only distinguishes host networking.
- * Returns [] for pasta/slirp containers that are on no named network.
+ * Netavark network membership of a container. Netavark-attached containers
+ * (including pod infra containers) expose NetworkSettings.Networks; podman 6
+ * pasta-mode containers have it null, so membership is derived by scanning
+ * networks. Returns [] for pasta/slirp containers on no named network.
  */
 export async function inspectNetworks(name: string): Promise<string[]> {
   const modeR = await run(PODMAN, ["inspect", "--format", "{{.HostConfig.NetworkMode}}", name]);
   if (modeR.ok && modeR.stdout.trim() === "host") return ["host"];
+  const mapR = await run(
+    PODMAN,
+    ["inspect", "--format", "{{range $k, $_ := .NetworkSettings.Networks}}{{$k}} {{end}}", name],
+  );
+  if (mapR.ok) {
+    const nets = mapR.stdout.trim().split(/\s+/).filter(Boolean);
+    if (nets.length > 0) return nets;
+  }
   const ls = await run(PODMAN, ["network", "ls", "--format", "{{.Name}}"]);
   if (!ls.ok) return [];
   const members: string[] = [];
@@ -115,6 +123,34 @@ export async function inspectNetworks(name: string): Promise<string[]> {
 export async function containerIsRunning(name: string): Promise<boolean> {
   const r = await run(PODMAN, ["inspect", "--format", "{{.State.Running}}", name]);
   return r.ok && r.stdout.trim() === "true";
+}
+
+/**
+ * Pod name a container belongs to ("" if standalone).
+ * `.Pod` yields the pod ID, so it is mapped to a name here.
+ */
+export async function containerPodName(name: string): Promise<string> {
+  const r = await run(PODMAN, ["inspect", "--format", "{{.Pod}}", name]);
+  const podId = r.ok ? r.stdout.trim() : "";
+  if (!podId) return "";
+  const n = await run(PODMAN, ["pod", "inspect", "--format", "{{.Name}}", podId]);
+  return n.ok ? n.stdout.trim() : "";
+}
+
+/**
+ * Networks of a pod, read from its infra container (all containers of a pod
+ * share the netns, and network membership is registered under the infra
+ * container). Returns null if no such pod exists.
+ */
+export async function podNetworks(pod: string): Promise<string[] | null> {
+  const r = await run(PODMAN, ["pod", "inspect", "--format", "{{.InfraContainerID}}", pod]);
+  if (!r.ok) return null;
+  const infraId = r.stdout.trim();
+  if (!infraId) return null;
+  // network membership scan matches by name, so resolve the infra name too
+  const nameR = await run(PODMAN, ["inspect", "--format", "{{.Name}}", infraId]);
+  const infraName = nameR.ok ? nameR.stdout.trim() : infraId;
+  return inspectNetworks(infraName);
 }
 
 export async function caddyNetworks(): Promise<string[]> {

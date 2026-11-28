@@ -74,8 +74,13 @@ All mutators take `dry_run: true`. Every mutation is journaled.
 
 Upstream resolution: container targets require caddy to share a podman network
 with the target — the server runs `podman network connect` automatically when
-needed. Loopback `host:port` targets are rewritten to `host.containers.internal`
-(or the network gateway) as seen from the caddy container.
+needed. Pod targets resolve under the **pod's** DNS name (containers in a pod
+share the netns; membership lives on the infra container), so both
+`<container>:<port>` and `<pod>:<port>` work — pods need the explicit port.
+Loopback `host:port` targets are rewritten to `host.containers.internal` (or the
+network gateway) as seen from the caddy container — note this only reaches
+services published on `0.0.0.0`, not loopback-only (`127.0.0.1`) publishes;
+attach those to a shared network instead.
 
 ## Security model
 
