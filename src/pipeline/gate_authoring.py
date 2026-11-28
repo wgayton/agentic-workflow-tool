@@ -159,9 +159,18 @@ def author_gate_tests(
     contract: dict[str, object],
     gates_root: Path = GATES_ROOT,
 ) -> Path:
-    """Write ``tests/gates/test_<task_id>.py`` and return its path."""
+    """Write the task's gate suite and return its path.
+
+    The DAG node's declared ``gate_files[0]`` is authoritative for the path (it
+    is what the contract's ``test_file`` points at); the
+    ``test_<task_id>.py`` convention is only a fallback.
+    """
     gates_root.mkdir(parents=True, exist_ok=True)
-    path = gates_root / gate_module_name(task)
+    declared = Path(task.gate_files[0]) if task.gate_files else None
+    if declared is not None:
+        path = gates_root / declared.name
+    else:
+        path = gates_root / gate_module_name(task)
     path.write_text(render_gate_source(task, contract), encoding="utf-8")
     return path
 

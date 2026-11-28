@@ -97,7 +97,12 @@ def compile_task_artifacts(
         (task_dir / "spec.md").write_text(spec_md, encoding="utf-8")
 
         if author_gates:
-            gate_path = gates_root / f"test_{task.task_id.replace('-', '_')}.py"
+            declared = Path(task.gate_files[0]) if task.gate_files else None
+            gate_path = (
+                gates_root / declared.name
+                if declared is not None
+                else gates_root / f"test_{task.task_id.replace('-', '_')}.py"
+            )
             if gate_path.exists() and not overwrite_gates:
                 existing = gate_path.read_text(encoding="utf-8")
                 unmapped = verify_mapping(task, contract.model_dump(), existing)
