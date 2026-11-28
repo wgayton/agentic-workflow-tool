@@ -16,6 +16,14 @@ from src.pipeline.preflight import RedPhaseReport, classify_red_phase
 from src.pipeline.schemas import WorkflowDAG, WorkflowTaskNode
 
 
+class DispatchPreconditionError(RuntimeError):
+    """Raised when a git precondition for dispatch is not met."""
+
+
+class WorktreeArtifactError(RuntimeError):
+    """Raised when task artifacts (spec/contract/gate file) are missing in the worktree."""
+
+
 class RedPhaseViolation(RuntimeError):
     """Raised when the pre-flight red-phase check fails or is vacuous."""
 
@@ -53,8 +61,31 @@ class WorktreeDispatcher:
         self.worktrees_base = (self.repo_root / worktrees_base).resolve()
         self.sandbox_script = (self.repo_root / sandbox_script).resolve()
         self.base_branch = base_branch
+        self.specs_root = self.repo_root / "specs"
+        self.gates_root = self.repo_root / "tests/gates"
+        self._baseline_commits: dict[Path, str] = {}
+        self._require_dispatch_preconditions()
 
-    def prepare_worktree(self, task_id: str) -> Path:
+    def _require_dispatch_preconditions(self) -> None:
+        """Fail fast with clear messages for the git preconditions dispatch needs."""
+        for command in (
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            ["git", "config", "user.email"],
+            ["git", "remote", "get-url", "origin"],
+        ):
+            proc = subprocess.run(
+                command, cwd=self.repo_root, capture_output=True, text=True, check=False
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                raise DispatchPreconditionError(
+                    "Dispatch precondition not met: `"
+                    + " ".join(command)
+                    + "` failed in "
+                    + str(self.repo_root)
+                    + " (need a git repo, a commit identity, and an 'origin' remote)."
+                )
+
+    def prepare_worktree(self, task_id: str, artifacts_from_host: bool = False) -> Path:
         """Create or reset a clean Git worktree and branch for ``task_id``."""
         self.worktrees_base.mkdir(parents=True, exist_ok=True)
         wt_path = self.worktrees_base / task_id
@@ -84,7 +115,95 @@ class WorktreeDispatcher:
             capture_output=True,
             text=True,
         )
+        if artifacts_from_host:
+            # Gate-authoring dispatch: provision the host-side artifacts into the
+            # worktree before the authoring agent runs.
+            self.sync_task_artifacts(wt_path)
+        self._verify_task_artifacts(wt_path)
+        # Immutability is judged against the worktree's creation baseline, not
+        # against the base branch (provisioned gates legitimately differ from main).
+        self._baseline_commits[wt_path] = self._head_commit(wt_path)
         return wt_path
+
+    def _head_commit(self, worktree_path: Path) -> str:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=worktree_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return proc.stdout.strip()
+
+    def task_artifact_paths(self, task: WorkflowTaskNode | None = None) -> list[Path]:
+        """Host-side artifacts that must exist inside the worktree for a task."""
+        paths: list[Path] = []
+        specs_dir = self.specs_root if task is None else self.specs_root / task.task_id
+        for candidate in (
+            specs_dir / "spec.md",
+            specs_dir / "gate_contract.json",
+        ):
+            if candidate.exists():
+                paths.append(candidate)
+        gates = task.gate_files if task is not None else None
+        gate_files = (
+            [self.repo_root / g for g in gates]
+            if gates
+            else sorted(self.gates_root.glob("test_*.py"))
+            if self.gates_root.exists()
+            else []
+        )
+        paths.extend(gate_files)
+        return paths
+
+    def sync_task_artifacts(self, worktree_path: Path) -> list[Path]:
+        """Copy spec/contract/gate artifacts from the host repo into the worktree.
+
+        A fresh worktree from ``base_branch`` does not contain artifacts that were
+        only written to the working tree; copying them is the deterministic fix
+        for the ordering bug (docs/06 CODE-4).
+        """
+        copied: list[Path] = []
+        for source in self.task_artifact_paths():
+            relative = source.relative_to(self.repo_root)
+            destination = worktree_path / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+            copied.append(destination)
+        if copied:
+            subprocess.run(
+                ["git", "add", "-A", "--", "specs", "tests/gates"],
+                cwd=worktree_path,
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["git", "commit", "-qm", "chore(task): provision artifacts for gate authoring"],
+                cwd=worktree_path,
+                check=False,
+                capture_output=True,
+            )
+        return copied
+
+    def _verify_task_artifacts(self, worktree_path: Path) -> None:
+        expected = self.task_artifact_paths()
+        if not expected:
+            raise WorktreeArtifactError(
+                "No task artifacts found under specs/ or tests/gates/ in "
+                f"{self.repo_root}; author contracts and gates "
+                "(PIPELINE_PHASE=GATE_AUTHORING) before dispatch."
+            )
+        missing = [
+            src.name
+            for src in expected
+            if not (worktree_path / src.relative_to(self.repo_root)).exists()
+        ]
+        if missing:
+            raise WorktreeArtifactError(
+                "Task artifacts missing in worktree "
+                f"{worktree_path}: {missing}. Author contracts and gates "
+                "(PIPELINE_PHASE=GATE_AUTHORING) before dispatch."
+            )
 
     def run_sandbox_mode(
         self,
@@ -103,9 +222,11 @@ class WorktreeDispatcher:
 
         cmd = ["bash", str(self.sandbox_script), task_id, str(worktree_path), mode]
         env = os.environ.copy()
-        env["PIPELINE_PHASE"] = {"gate_authoring": "GATE_AUTHORING",
-                                  "implement": "IMPLEMENTATION",
-                                  "verify": "VERIFY"}[mode]
+        env["PIPELINE_PHASE"] = {
+            "gate_authoring": "GATE_AUTHORING",
+            "implement": "IMPLEMENTATION",
+            "verify": "VERIFY",
+        }[mode]
         if extra_prompt:
             env["TASK_DIAGNOSTIC_FEEDBACK"] = extra_prompt
 
@@ -133,9 +254,7 @@ class WorktreeDispatcher:
                 return candidate
         return worktree_path / (task.gate_files[0] if task.gate_files else "")
 
-    def preflight_red_phase(
-        self, task: WorkflowTaskNode, worktree_path: Path
-    ) -> RedPhaseReport:
+    def preflight_red_phase(self, task: WorkflowTaskNode, worktree_path: Path) -> RedPhaseReport:
         """Classify the verify-mode run against the red-phase invariant."""
         gate_file = self.gate_file_for(task, worktree_path)
         res = self.run_sandbox_mode(
@@ -157,8 +276,27 @@ class WorktreeDispatcher:
         if not report.is_correct_red:
             raise RedPhaseViolation(report)
 
-    def assert_gates_unmodified(self, worktree_path: Path) -> None:
-        """Verify git status shows zero changes in ``tests/gates/`` or ``specs/``."""
+    def _tracked_gate_changes(self, worktree_path: Path) -> list[str]:
+        """Tracked changes under protected paths since the worktree baseline."""
+        baseline = self._baseline_commits.get(worktree_path) or self._head_commit(worktree_path)
+        proc = subprocess.run(
+            [
+                "git",
+                "diff",
+                "--name-only",
+                f"{baseline}..HEAD",
+                "--",
+                "tests/gates",
+                "specs",
+            ],
+            cwd=worktree_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return [line for line in proc.stdout.splitlines() if line.strip()]
+
+    def _untracked_gate_files(self, worktree_path: Path) -> list[str]:
         proc = subprocess.run(
             ["git", "status", "--porcelain", "--", "tests/gates", "specs"],
             cwd=worktree_path,
@@ -166,14 +304,25 @@ class WorktreeDispatcher:
             text=True,
             check=True,
         )
-        changed = [
-            line
-            for line in proc.stdout.splitlines()
-            if "__pycache__" not in line and not line.rstrip().endswith(".pyc")
-        ]
-        if changed:
+        changed = []
+        for line in proc.stdout.splitlines():
+            if "__pycache__" in line or line.rstrip().endswith(".pyc"):
+                continue
+            changed.append(line)
+        return changed
+
+    def assert_gates_unmodified(self, worktree_path: Path) -> None:
+        """Assert zero changes under ``tests/gates/`` or ``specs/`` in the worktree.
+
+        Uses the CI-equivalent tracked diff (``base...HEAD``) plus untracked
+        non-cache files, so local and CI judgements agree.
+        """
+        tracked = self._tracked_gate_changes(worktree_path)
+        untracked = self._untracked_gate_files(worktree_path)
+        changes = tracked + untracked
+        if changes:
             raise PermissionError(
-                f"Gate immutability violation in {worktree_path}:\n" + "\n".join(changed)
+                f"Gate immutability violation in {worktree_path}:\n" + "\n".join(changes)
             )
 
     def open_pull_request(self, task: WorkflowTaskNode, worktree_path: Path) -> str:
