@@ -62,23 +62,26 @@ def classify_gate_failure(
             "Remove all imports of `subprocess`, `os.system`, `requests`, or `urllib` "
             "from target modules under `src/`. Perform pure deterministic computation only."
         )
+    elif "AssertionError" in combined and (
+        "Not equal to tolerance" in combined
+        or "invariant" in combined.lower()
+        or "Falsifying example" in combined
+    ):
+        # Numerical violations frequently surface through Pandera/Hypothesis first
+        # (a mass-conservation bug shows up as a schema mismatch); classify by root
+        # cause when tolerance/invariant language is present.
+        category = FailureCategory.NUMERICAL_INVARIANT
+        summary = "Numerical tolerance or Hypothesis property invariant violated."
+        repair = (
+            "Check floating-point precision (use `np.float64`), conservation laws, "
+            "step-size stability bounds, and edge cases in the Hypothesis falsifying example."
+        )
     elif "SchemaError" in combined or "pandera" in combined.lower():
         category = FailureCategory.SCHEMA_CONTRACT
         summary = "Pandera DataFrame schema contract validation failed."
         repair = (
             "Inspect column names, float64/int64 dtypes, nullability, and domain bounds "
             "in `specs/gate_contract.json` and align the returned DataFrame columns exactly."
-        )
-    elif "AssertionError" in combined and (
-        "Not equal to tolerance" in combined
-        or "invariant" in combined.lower()
-        or "Falsifying example" in combined
-    ):
-        category = FailureCategory.NUMERICAL_INVARIANT
-        summary = "Numerical tolerance or Hypothesis property invariant violated."
-        repair = (
-            "Check floating-point precision (use `np.float64`), conservation laws, "
-            "step-size stability bounds, and edge cases in the Hypothesis falsifying example."
         )
     elif "mypy" in combined.lower() or re.search(r": error: ", combined):
         category = FailureCategory.STATIC_TYPE
