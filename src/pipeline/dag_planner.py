@@ -1,14 +1,14 @@
 """Pydantic-validated DAG Planner & GitHub Issue Compiler (Phase 2.2).
 
-Compiles a verified `ResearchBrief` into an acyclic `workflow.yaml` DAG
-and optionally emits linked GitHub Issues via the `gh` CLI.
+Compiles a verified ``ResearchBrief`` into an acyclic ``workflow.yaml`` DAG and
+optionally emits linked GitHub Issues via the ``gh`` CLI.
 """
 
 from __future__ import annotations
 
-import json
 import subprocess
 from pathlib import Path
+
 import yaml
 
 from .schemas import GateRequirement, ResearchBrief, WorkflowDAG, WorkflowTaskNode
@@ -25,7 +25,7 @@ def compile_workflow_dag(brief: ResearchBrief) -> WorkflowDAG:
                 task_id="task-data-schema",
                 title=f"[{brief.brief_id}] Implement Pandera dataset schemas",
                 description=(
-                    f"Implement Pandera schemas and loaders for datasets: "
+                    "Implement Pandera schemas and loaders for datasets: "
                     f"{', '.join(d.dataset_name for d in brief.dataset_schemas)}."
                 ),
                 depends_on=[],
@@ -43,6 +43,7 @@ def compile_workflow_dag(brief: ResearchBrief) -> WorkflowDAG:
                         description="Enforce strict static typing.",
                     ),
                 ],
+                required_symbols=["load_dataset"],
             )
         )
 
@@ -77,6 +78,7 @@ def compile_workflow_dag(brief: ResearchBrief) -> WorkflowDAG:
                     description="Enforce Ruff lint and formatting rules.",
                 ),
             ],
+            required_symbols=["solve"],
         )
     )
 
@@ -88,7 +90,7 @@ def compile_workflow_dag(brief: ResearchBrief) -> WorkflowDAG:
 
 
 def write_workflow_yaml(dag: WorkflowDAG, output_path: Path) -> Path:
-    """Serialize validated WorkflowDAG to YAML for Archon dispatch."""
+    """Serialize a validated WorkflowDAG to YAML for Archon dispatch."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     payload = dag.model_dump(mode="json")
     output_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
@@ -96,24 +98,16 @@ def write_workflow_yaml(dag: WorkflowDAG, output_path: Path) -> Path:
 
 
 def create_github_issues(dag: WorkflowDAG, dry_run: bool = True) -> list[str]:
-    """Create linked GitHub Issues for each DAG node using `gh issue create`."""
+    """Create linked GitHub Issues for each DAG node using ``gh issue create``."""
     created: list[str] = []
     for task in dag.tasks:
         deps = ", ".join(task.depends_on) if task.depends_on else "None"
         body = (
-            f"### Workflow: `{dag.workflow_name}` (Brief: `{dag.brief_id}`)
-
-"
-            f"**Depends On:** {deps}
-"
-            f"**Target Files:** `{', '.join(task.target_files)}`
-"
-            f"**Read-Only Gate Files:** `{', '.join(task.gate_files)}`
-
-"
-            f"#### Description
-{task.description}
-"
+            f"### Workflow: `{dag.workflow_name}` (Brief: `{dag.brief_id}`)\n\n"
+            f"**Depends On:** {deps}\n"
+            f"**Target Files:** `{', '.join(task.target_files)}`\n"
+            f"**Read-Only Gate Files:** `{', '.join(task.gate_files)}`\n\n"
+            f"#### Description\n{task.description}\n"
         )
         cmd = [
             "gh",

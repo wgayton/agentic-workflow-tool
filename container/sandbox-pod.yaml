@@ -28,13 +28,9 @@ spec:
           ruff check src/ tests/ && mypy src/ && pytest tests/gates/ --timeout=60
       env:
         - name: HINDSIGHT_MCP_URL
-          value: "http://127.0.0.1:8080/mcp"
+          value: "http://127.0.0.1:8888/mcp"
         - name: GITHUB_MCP_URL
           value: "http://127.0.0.1:8081/mcp"
-        - name: HTTP_PROXY
-          value: "http://127.0.0.1:8888"
-        - name: HTTPS_PROXY
-          value: "http://127.0.0.1:8888"
         - name: NO_PROXY
           value: "127.0.0.1,localhost"
         - name: UV_CACHE_DIR
@@ -105,18 +101,19 @@ spec:
 
   volumes:
     # For local Podman, override or substitute WORKTREE_PATH before `podman play kube`
-    # For Kubernetes, replace hostPath with persistentVolumeClaim or git-sync emptyDir
+    # For Kubernetes, replace hostPath with persistentVolumeClaim or git-sync emptyDir.
+    # hostPath must be absolute (Kubernetes requirement); adjust for your host.
     - name: worktree-src
       hostPath:
-        path: ./worktree
+        path: /tmp/agentic-workflow/worktree
         type: Directory
     - name: gates-ro
       hostPath:
-        path: ./worktree/tests/gates
+        path: /tmp/agentic-workflow/worktree/tests/gates
         type: Directory
     - name: specs-ro
       hostPath:
-        path: ./worktree/specs
+        path: /tmp/agentic-workflow/worktree/specs
         type: Directory
     - name: tmp-ephemeral
       emptyDir:

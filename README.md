@@ -46,28 +46,32 @@ The first concrete task is to implement a **mass-conserving ODE stepper** in `sr
 3. Hypothesis property-based mass conservation + positivity across random inputs.
 4. Pandera schema validation of the trajectory DataFrame.
 
-**Status: RED** — `src/models/ode_stepper.py` does not exist yet. Implement it to reach GREEN.
+**Status: GREEN** — `src/models/ode_stepper.py` is implemented and all four gate tests pass (`ruff`, `mypy`, `pytest`).
 
 ---
 
 ## Quick Start
 
-### 1. Run the ODE stepper gates
+### 1. Install and run the ODE stepper gates
 
 From the repo root:
 
 ```bash
-# Create the missing package
-mkdir -p src/models
-touch src/__init__.py src/models/__init__.py
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
 
-# Implement src/models/ode_stepper.py (see AGENTS02.md for guidance)
-
-# Run the gate suite
-python -m pytest tests/gates/test_scientific_gates.py -v
+# Full deterministic one-shot gate (ruff + mypy + pytest)
+bash scripts/gates/verify_task.sh task-01-solver
 ```
 
-Required packages: `numpy`, `pandas`, `pandera`, `hypothesis`, `pytest`, `pytest-timeout`.
+Required packages are declared in `pyproject.toml` (`numpy`, `pandas`, `pandera`, `hypothesis`, `pytest`, `pytest-timeout`, `ruff`, `mypy`, `pandas-stubs`).
+
+### 1b. GitHub-native one-shot dispatch (free tier)
+
+- The repo is **public**, so `ubuntu-latest` Actions minutes are free.
+- `gate-verify.yml` runs `ruff` + `mypy` + `pytest` on every push/PR to `main`.
+- `task-dispatch.yml` is a manual `workflow_dispatch` one-shot gate for a single task; it comments `gate:passed` / `gate:failed` on the linked issue and uploads the JUnit report.
+- On a public repo, branch protection on `main` can require the `Gate Verification` check before merge.
 
 ### 2. Build and run the Podman sandbox
 

@@ -14,11 +14,11 @@ from pathlib import Path
 
 import yaml
 
-from src.pipeline.dag_planner import compile_dag, create_github_issues
+from src.pipeline.dag_planner import compile_workflow_dag, create_github_issues
 from src.pipeline.failure_diagnostician import execute_task_with_retry
 from src.pipeline.gate_compiler import compile_task_artifacts
 from src.pipeline.research_node import run_research_synthesis
-from src.pipeline.schemas import ResearchBrief, WorkflowPlan
+from src.pipeline.schemas import ResearchBrief, WorkflowDAG
 from src.pipeline.worktree_dispatcher import WorktreeDispatcher
 
 
@@ -59,13 +59,13 @@ def main() -> int:
         query=args.query,
         output_path=Path("research_brief.json"),
     )
-    workflow: WorkflowPlan = compile_dag(brief=brief)
+    workflow: WorkflowDAG = compile_workflow_dag(brief=brief)
     Path("workflow.yaml").write_text(
-        yaml.safe_dump(workflow.model_dump(), sort_keys=False),
+        yaml.safe_dump(workflow.model_dump(mode="json"), sort_keys=False),
         encoding="utf-8",
     )
     if args.create_issues:
-        create_github_issues(workflow)
+        create_github_issues(workflow, dry_run=False)
 
     # Phase 3: Compile spec.md and gate_contract.json per task
     compile_task_artifacts(workflow=workflow, brief=brief)
@@ -79,7 +79,9 @@ def main() -> int:
     completed: set[str] = set()
 
     while len(completed) < len(workflow.tasks):
-        ready = dispatcher.get_ready_tasks(workflow=workflow, completed_task_ids=completed)
+        ready = dispatcher.get_ready_tasks(
+            workflow=workflow, completed_task_ids=completed
+        )
         if not ready:
             print("Pipeline halted: unresolved DAG dependencies.", file=sys.stderr)
             return 1

@@ -44,7 +44,7 @@ The gate suite (read-only, do not modify) checks:
 3. Hypothesis property-based test: mass conservation + positivity (`y_next >= -1e-15`, finite, shape preserved) across random `y0_a, y0_b ∈ [0, 1e4]`, `dt ∈ [1e-5, 1.0]`.
 4. Pandera schema validation of `integrate_trajectory(y0=[1.0, 2.0], dt=0.01, steps=10)` output, plus `total_mass == state_a + state_b` within tolerance.
 
-**Status: RED.** `src/models/` does not exist yet, so the module import fails. The task is to implement the module and reach GREEN.
+**Status: GREEN.** `src/models/ode_stepper.py` is implemented and the four gate tests pass. The pipeline modules in `src/pipeline/` were also repaired (syntax + import/symbol mismatches) and now import and type-check cleanly.
 
 ### Suggested implementation approach
 

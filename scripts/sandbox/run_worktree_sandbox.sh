@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh
+# scripts/sandbox/run_worktree_sandbox.sh
 # Launches an isolated rootless Podman sandbox for an Archon-dispatched Git worktree.
 
 set -euo pipefail
@@ -9,7 +9,7 @@ WORKTREE_PATH="${2:-}"
 MODE="${3:-verify}" # 'implement' (network allowlisted) | 'verify' (strict --network=none)
 
 if [[ -z "${TASK_ID}" || -z "${WORKTREE_PATH}" ]]; then
-  echo "Usage: $0 <TASK_ID> <WORKTREE_PATH> [implement|verify]"
+  echo "Usage: $0 <TASK_ID> <WORKTREE_PATH> [implement|verify]" >&2
   exit 1
 fi
 
@@ -18,26 +18,39 @@ IMAGE_NAME="${SANDBOX_IMAGE:-localhost/sci-agent-sandbox:latest}"
 CONTAINER_NAME="sci-sandbox-${TASK_ID}-$(date +%s)"
 
 if [[ ! -d "${ABS_WORKTREE}" ]]; then
-  echo "Error: Worktree path does not exist: ${ABS_WORKTREE}"
+  echo "Error: Worktree path does not exist: ${ABS_WORKTREE}" >&2
   exit 1
 fi
 
 # Ensure mandatory gate and spec directories exist before mounting read-only
 mkdir -p "${ABS_WORKTREE}/tests/gates" "${ABS_WORKTREE}/specs"
 
+# Only attach a TTY when one is actually available (CI / subprocess runs are not).
+TTY_ARGS=()
+if [[ -t 0 && -t 1 ]]; then
+  TTY_ARGS=(-it)
+fi
+
 echo "[Sandbox] Starting rootless Podman container '${CONTAINER_NAME}' in '${MODE}' mode..."
 
 NETWORK_ARGS=("--network=none")
-CMD_ARGS=("bash" "-c" "ruff check src/ tests/ && mypy src/ && pytest tests/gates/ --timeout=60")
+CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest tests/gates/ --timeout=60")
 
 if [[ "${MODE}" == "implement" ]]; then
-  # In implement mode, allow outbound network via slirp4netns/pasta (host loopback blocked)
-  # Combine with an HTTP_PROXY egress allowlist for LLM APIs & Hindsight MCP
+  # In implement mode, allow outbound network via slirp4netns/pasta (host loopback blocked).
+  # Combine with an HTTP_PROXY egress allowlist for LLM APIs & Hindsight MCP.
   NETWORK_ARGS=("--network=slirp4netns:allow_host_loopback=false")
-  CMD_ARGS=("opencode")
+  IMPLEMENT_PROMPT="${TASK_PROMPT:-Read the task specification under /workspace/specs/ and implement it in /workspace/src/. The tests under /workspace/tests/gates/ are read-only; never modify them.}"
+  if [[ -n "${TASK_DIAGNOSTIC_FEEDBACK:-}" ]]; then
+    IMPLEMENT_PROMPT="${IMPLEMENT_PROMPT}
+
+Previous gate failure diagnostics (fix these before finishing):
+${TASK_DIAGNOSTIC_FEEDBACK}"
+  fi
+  CMD_ARGS=("opencode" "run" "${IMPLEMENT_PROMPT}")
 fi
 
-podman run --rm -it \
+podman run --rm "${TTY_ARGS[@]}" \
   --name "${CONTAINER_NAME}" \
   --userns=keep-id \
   --cap-drop=ALL \
@@ -51,6 +64,8 @@ podman run --rm -it \
   -v "${ABS_WORKTREE}:/workspace:Z" \
   -v "${ABS_WORKTREE}/tests/gates:/workspace/tests/gates:ro,Z" \
   -v "${ABS_WORKTREE}/specs:/workspace/specs:ro,Z" \
+  -e PIPELINE_PHASE="${MODE}" \
+  -e TASK_ID="${TASK_ID}" \
   -e UV_CACHE_DIR=/tmp/uv-cache \
   "${IMAGE_NAME}" \
   "${CMD_ARGS[@]}"

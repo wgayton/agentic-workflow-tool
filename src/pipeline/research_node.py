@@ -6,7 +6,6 @@ to produce a schema-validated `research_brief.json` artifact.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import TypedDict
@@ -141,6 +140,29 @@ def build_research_graph():
     )
     graph.add_edge("persist", END)
     return graph.compile()
+
+
+def run_research_synthesis(
+    query: str,
+    output_path: Path = Path("research_brief.json"),
+) -> ResearchBrief:
+    """Run the LangGraph research graph and persist the validated brief.
+
+    Returns the Pydantic-validated ``ResearchBrief`` and writes it to
+    ``output_path`` (root ``research_brief.json`` by default) so that Phase 2.2
+    and Phase 3 can consume it.
+    """
+    app = build_research_graph()
+    result = app.invoke(
+        {
+            "brief_id": "brief-001",
+            "research_question": query,
+        }
+    )
+    brief: ResearchBrief = result["validated_brief"]
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(brief.model_dump_json(indent=2), encoding="utf-8")
+    return brief
 
 
 if __name__ == "__main__":

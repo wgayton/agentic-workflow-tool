@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ==============================================================================
 # Local Lab Bootstrap Script (Podman + Local Kubernetes + Agentic Pipeline)
-# Target path: scripts/agentic_workflow_tool/repo_bootstrap/bootstrap_local_lab.sh
+# Target path: scripts/repo_bootstrap/bootstrap_local_lab.sh
 # ==============================================================================
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -31,9 +31,9 @@ fi
 systemctl --user enable --now podman.socket 2>/dev/null || true
 
 echo "==> [3/6] Scaffolding repository directory structure..."
-mkdir -p   src/research   src/orchestrator   specs   tests/gates   docs   container   k8s   .opencode/plugins   .github/workflows   scripts/agentic_workflow_tool/repo_bootstrap   scripts/agentic_workflow_tool/sandbox
+mkdir -p   src/pipeline   src/models   specs   tests/gates   docs   container   k8s   .opencode/plugins   .github/workflows   scripts/repo_bootstrap   scripts/sandbox   scripts/gates   reports
 
-touch src/__init__.py src/research/__init__.py src/orchestrator/__init__.py tests/__init__.py tests/gates/__init__.py
+touch src/__init__.py src/pipeline/__init__.py src/models/__init__.py tests/__init__.py
 
 echo "==> [4/6] Setting up Python virtual environment & scientific/orchestration packages..."
 if ! command -v uv >/dev/null 2>&1; then
@@ -46,13 +46,13 @@ uv venv .venv --python 3.11 --allow-existing
 # shellcheck disable=SC1091
 source .venv/bin/activate
 
-uv pip install --quiet   langgraph langchain-core pydantic   pytest pytest-timeout pandera hypothesis   ruff mypy httpx pyyaml
+uv pip install --quiet   numpy pandas pandas-stubs langgraph langchain-core pydantic   pytest pytest-timeout pandera hypothesis   ruff mypy httpx pyyaml
 
 echo "==> [5/6] Setting up Node.js / TypeScript tooling for OpenCode plugins..."
 if [[ ! -f package.json ]]; then
   npm init -y >/dev/null
 fi
-npm install --save-dev --silent typescript @types/node tsx
+npm install --save-dev --silent typescript @types/node tsx @opencode-ai/plugin
 
 echo "==> [6/6] Checking Podman Secrets & Sandbox Image..."
 for sec in github_token llm_api_key hindsight_api_key; do
@@ -72,4 +72,4 @@ echo ""
 echo "Local lab bootstrap complete. Next steps:"
 echo "  1. Set missing Podman/K8s secrets (see docs/INSTALL_GUIDE.md Step 3)"
 echo "  2. Deploy Hindsight to local Kubernetes: kubectl apply -f k8s/hindsight.yaml"
-echo "  3. Test worktree sandbox: ./scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh verify ."
+echo "  3. Test worktree sandbox: ./scripts/sandbox/run_worktree_sandbox.sh verify ."

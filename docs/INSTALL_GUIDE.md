@@ -131,7 +131,7 @@ Run the automated `bootstrap_local_lab.sh` script (or execute manually) to scaff
 
 ### 4.1 Directory Scaffolding
 ```bash
-mkdir -p   src/research   src/orchestrator   specs   tests/gates   docs   container   k8s   .opencode/plugins   .github/workflows   scripts/agentic_workflow_tool/repo_bootstrap   scripts/agentic_workflow_tool/sandbox
+mkdir -p   src/pipeline   src/models   specs   tests/gates   docs   container   k8s   .opencode/plugins   .github/workflows   scripts/repo_bootstrap   scripts/sandbox
 ```
 
 ### 4.2 Install Host Python Orchestration & Research Stack (`uv`)
@@ -278,8 +278,8 @@ Run these four checks to confirm your local lab stack is ready for Phase 1–4 e
 
 1. **Verify Rootless Podman & Read-Only Gate Mounts:**
    ```bash
-   chmod +x scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh
-   ./scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh verify .
+   chmod +x scripts/sandbox/run_worktree_sandbox.sh
+   ./scripts/sandbox/run_worktree_sandbox.sh verify .
    ```
 2. **Verify Local Kubernetes Cluster & Hindsight Pod:**
    ```bash

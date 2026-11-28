@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -36,7 +37,7 @@ class ResearchBrief(BaseModel):
 
     brief_id: str
     research_question: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     summary: str
     methodology_steps: list[str] = Field(..., min_length=1)
     equations: list[VerifiedEquation] = Field(default_factory=list)
@@ -72,6 +73,7 @@ class WorkflowTaskNode(BaseModel):
     target_files: list[str] = Field(..., min_length=1)
     gate_files: list[str] = Field(..., min_length=1)
     gates: list[GateRequirement] = Field(..., min_length=1)
+    required_symbols: list[str] = Field(default_factory=list)
     sandbox_mode: Literal["implement", "verify"] = "implement"
 
 

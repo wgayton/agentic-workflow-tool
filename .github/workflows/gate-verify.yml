@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,41 +13,47 @@ permissions:
 
 jobs:
   verify-gates:
-    name: Podman Rootless Gate Verification
-    runs-on: self-hosted # Targets local lab runner with rootless Podman + sci-agent-sandbox:latest
+    name: Gate Verification
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout PR code
+      - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Verify Gate Immutability Against Base Branch
+      - name: Verify gate immutability
+        if: github.event_name == 'pull_request'
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            CHANGED_GATES=$(git diff --name-only origin/${{ github.base_ref }}...HEAD -- tests/gates/ specs/)
-            if [ -n "$CHANGED_GATES" ]; then
-              echo "::error::Implementation PR modified protected gate or spec files:"
-              echo "$CHANGED_GATES"
-              exit 1
-            fi
+          CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- tests/gates/ specs/)
+          if [ -n "$CHANGED" ]; then
+            echo "::error::Implementation PR modified protected gate or spec files:"
+            echo "$CHANGED"
+            exit 1
           fi
 
-      - name: Run Linting, Type-Checking, and Offline Gate Tests in Podman
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
         run: |
-          podman run --rm \
-            --name "ci-gate-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --userns=keep-id \
-            --cap-drop=ALL \
-            --security-opt=no-new-privileges \
-            --read-only \
-            --tmpfs /tmp:rw,noexec,nosuid,size=512m \
-            --cpus="2.0" \
-            --memory="4g" \
-            --pids-limit=256 \
-            --network=none \
-            -v "${{ github.workspace }}:/workspace:Z" \
-            -v "${{ github.workspace }}/tests/gates:/workspace/tests/gates:ro,Z" \
-            -v "${{ github.workspace }}/specs:/workspace/specs:ro,Z" \
-            localhost/sci-agent-sandbox:latest \
-            bash -lc "ruff check src/ tests/ && mypy src/ && pytest tests/gates/ -v --timeout=60"
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff
+        run: ruff check src/ tests/
+
+      - name: Mypy
+        run: mypy src/
+
+      - name: Deterministic gate suite
+        run: pytest tests/gates/ -v --timeout=60 --junitxml=gate-report.xml
+
+      - name: Upload gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report
+          path: gate-report.xml

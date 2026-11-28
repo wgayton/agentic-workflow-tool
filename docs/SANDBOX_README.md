@@ -45,13 +45,13 @@ podman build -t localhost/sci-agent-sandbox:latest -f container/Containerfile.ag
 ### 2\. Run an Isolated Worktree Task via Podman
 
 ```sh
-chmod +x scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh
+chmod +x scripts/sandbox/run_worktree_sandbox.sh
 
 # Run offline deterministic gate verification
-./scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh task-101 ../worktrees/task-101 verify
+./scripts/sandbox/run_worktree_sandbox.sh task-101 ../worktrees/task-101 verify
 
 # Launch OpenCode agent inside the sandboxed worktree
-./scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh task-101 ../worktrees/task-101 implement
+./scripts/sandbox/run_worktree_sandbox.sh task-101 ../worktrees/task-101 implement
 ```
 
 ### 3\. Deploy Pod Topology Locally or on Kubernetes
@@ -71,7 +71,7 @@ kubectl apply -f container/sandbox-pod.yaml
 
 * **`Containerfile.agent`** *(place in `container/Containerfile.agent`)*: Multi-runtime OCI image pre-baked with Python 3.11, `uv`, scientific libraries (`numpy`, `scipy`, `pandas`, `pandera`, `hypothesis`), deterministic linters/runners (`pytest`, `pytest-timeout`, `ruff`, `mypy`, `pydantic`, `langgraph`), and Node.js 20 LTS with OpenCode and TypeScript.  
 * **`sandbox-pod.yaml`** *(place in `container/sandbox-pod.yaml`)*: Unified OCI Pod manifest compatible with both local rootless `podman play kube` and Kubernetes (`kubectl apply`). Separates `agent-runner` (zero secrets, read-only rootfs, `:ro` gate mounts) from `mcp-sidecar` (scoped `GITHUB_TOKEN` and `HINDSIGHT_API_KEY`).  
-* **`run_worktree_sandbox.sh`** *(place in `scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh`)*: Archon-ready rootless Podman launcher (`--userns=keep-id`, `--cap-drop=ALL`, `:ro,Z` mounts on `tests/gates/` and `specs/`) supporting both offline `verify` mode (`--network=none`) and isolated `implement` mode.  
+* **`run_worktree_sandbox.sh`** *(place in `scripts/sandbox/run_worktree_sandbox.sh`)*: Archon-ready rootless Podman launcher (`--userns=keep-id`, `--cap-drop=ALL`, `:ro,Z` mounts on `tests/gates/` and `specs/`) supporting both offline `verify` mode (`--network=none`) and isolated `implement` mode.  
 * **`SANDBOX_README.md`** *(place in `docs/SANDBOX_README.md` or `container/README.md`)*: Full directory layout, security controls, and step-by-step instructions for building the image, launching worktrees, and deploying to Kubernetes.
 
 &nbsp;

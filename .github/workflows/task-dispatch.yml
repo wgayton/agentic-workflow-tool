@@ -1,0 +1,84 @@
+name: Task Dispatch (One-Shot Deterministic Gate)
+
+# Manual one-shot dispatch for a single task. Runs the task's deterministic
+# gate contract (ruff + mypy + pytest) and reports pass/fail back to the
+# linked GitHub Issue. The agent implementation itself runs in the local
+# pipeline / self-hosted runner; GitHub is the dispatch trigger, the system of
+# record, and the deterministic pass/fail reporter.
+on:
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: "Task ID (e.g. task-01-solver)"
+        required: true
+        type: string
+      issue_number:
+        description: "Issue number to update (optional)"
+        required: false
+        type: string
+      max_retries:
+        description: "Reserved for agent retries (max 3)"
+        required: false
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  dispatch:
+    name: Dispatch ${{ inputs.task_id }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run deterministic gate
+        id: gate
+        continue-on-error: true
+        run: |
+          bash scripts/gates/verify_task.sh "${{ inputs.task_id }}"
+
+      - name: Upload gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-report-${{ inputs.task_id }}
+          path: reports/
+
+      - name: Report pass on issue
+        if: steps.gate.outcome == 'success' && inputs.issue_number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue comment "${{ inputs.issue_number }}" \
+            --body "✅ Deterministic gate **passed** for \`${{ inputs.task_id }}\`."
+          gh issue edit "${{ inputs.issue_number }}" --add-label "gate:passed" || true
+
+      - name: Report failure on issue
+        if: steps.gate.outcome == 'failure' && inputs.issue_number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue comment "${{ inputs.issue_number }}" \
+            --body "❌ Deterministic gate **failed** for \`${{ inputs.task_id }}\`. See the workflow artifact for the JUnit report."
+          gh issue edit "${{ inputs.issue_number }}" --add-label "gate:failed" || true
+
+      - name: Fail the dispatch if the gate failed
+        if: steps.gate.outcome == 'failure'
+        run: exit 1

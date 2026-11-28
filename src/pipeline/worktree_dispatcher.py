@@ -1,8 +1,8 @@
 """Phase 4 Worktree Dispatcher & Rootless Podman Sandbox Orchestrator.
 
-Creates isolated Git worktrees per task in `workflow.yaml`, enforces Red-phase
-verification prior to implementation, dispatches OpenCode inside a rootless
-Podman sandbox with `:ro,Z` gate mounts, and runs deterministic verification.
+Creates isolated Git worktrees per task, enforces Red-phase verification prior
+to implementation, dispatches OpenCode inside a rootless Podman sandbox with
+``:ro,Z`` gate mounts, and runs deterministic verification.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.pipeline.schemas import DagTask, WorkflowPlan
+from src.pipeline.schemas import WorkflowDAG, WorkflowTaskNode
 
 
 @dataclass(frozen=True)
@@ -31,13 +31,13 @@ class SandboxExecutionResult:
 
 
 class WorktreeDispatcher:
-    """Manages isolated Git worktrees and delegates execution to run_worktree_sandbox.sh."""
+    """Manages isolated Git worktrees and delegates execution to the sandbox script."""
 
     def __init__(
         self,
         repo_root: Path = Path("."),
         worktrees_base: Path = Path("../worktrees"),
-        sandbox_script: Path = Path("scripts/agentic_workflow_tool/sandbox/run_worktree_sandbox.sh"),
+        sandbox_script: Path = Path("scripts/sandbox/run_worktree_sandbox.sh"),
         base_branch: str = "main",
     ) -> None:
         self.repo_root = repo_root.resolve()
@@ -46,7 +46,7 @@ class WorktreeDispatcher:
         self.base_branch = base_branch
 
     def prepare_worktree(self, task_id: str) -> Path:
-        """Create or reset a clean Git worktree and branch for `task_id`."""
+        """Create or reset a clean Git worktree and branch for ``task_id``."""
         self.worktrees_base.mkdir(parents=True, exist_ok=True)
         wt_path = self.worktrees_base / task_id
         branch_name = f"agent/{task_id}"
@@ -84,9 +84,11 @@ class WorktreeDispatcher:
         mode: str,
         extra_prompt: str | None = None,
     ) -> SandboxExecutionResult:
-        """Execute `implement` or `verify` mode inside a rootless Podman container."""
+        """Execute ``implement`` or ``verify`` mode inside a rootless Podman container."""
         if mode not in {"implement", "verify"}:
             raise ValueError(f"Unsupported sandbox mode: {mode}")
+        if not self.sandbox_script.exists():
+            raise FileNotFoundError(f"Sandbox launcher not found: {self.sandbox_script}")
 
         cmd = ["bash", str(self.sandbox_script), task_id, str(worktree_path), mode]
         env = None
@@ -112,7 +114,7 @@ class WorktreeDispatcher:
             stderr=proc.stderr,
         )
 
-    def verify_red_phase(self, task: DagTask, worktree_path: Path) -> None:
+    def verify_red_phase(self, task: WorkflowTaskNode, worktree_path: Path) -> None:
         """Confirm that gate tests fail prior to implementation (Red-phase invariant)."""
         res = self.run_sandbox_mode(
             task_id=task.task_id,
@@ -126,7 +128,7 @@ class WorktreeDispatcher:
             )
 
     def assert_gates_unmodified(self, worktree_path: Path) -> None:
-        """Verify git diff shows zero changes in `tests/gates/` or `specs/`."""
+        """Verify git status shows zero changes in ``tests/gates/`` or ``specs/``."""
         proc = subprocess.run(
             ["git", "status", "--porcelain", "--", "tests/gates", "specs"],
             cwd=worktree_path,
@@ -134,25 +136,24 @@ class WorktreeDispatcher:
             text=True,
             check=True,
         )
-        if proc.stdout.strip():
+        changed = [
+            line
+            for line in proc.stdout.splitlines()
+            if "__pycache__" not in line and not line.rstrip().endswith(".pyc")
+        ]
+        if changed:
             raise PermissionError(
-                f"Gate immutability violation in {worktree_path}:
-{proc.stdout.strip()}"
+                f"Gate immutability violation in {worktree_path}:\n" + "\n".join(changed)
             )
 
-    def open_pull_request(self, task: DagTask, worktree_path: Path) -> str:
-        """Commit verified changes in the worktree and open a GitHub PR via `gh`."""
+    def open_pull_request(self, task: WorkflowTaskNode, worktree_path: Path) -> str:
+        """Commit verified changes in the worktree and open a GitHub PR via ``gh``."""
         self.assert_gates_unmodified(worktree_path)
         branch_name = f"agent/{task.task_id}"
 
         subprocess.run(["git", "add", "src/"], cwd=worktree_path, check=True)
         subprocess.run(
-            [
-                "git",
-                "commit",
-                "-m",
-                f"feat({task.task_id}): {task.title}",
-            ],
+            ["git", "commit", "-m", f"feat({task.task_id}): {task.title}"],
             cwd=worktree_path,
             check=True,
         )
@@ -160,6 +161,12 @@ class WorktreeDispatcher:
             ["git", "push", "-u", "origin", branch_name],
             cwd=worktree_path,
             check=True,
+        )
+        pr_body = (
+            f"Automated scientific implementation for `{task.task_id}`.\n\n"
+            "- Passed Red-phase gate verification\n"
+            "- Verified in rootless Podman offline sandbox (`ruff`, `mypy`, `pytest`)\n"
+            "- `tests/gates/` and `specs/` verified unmodified"
         )
         pr_proc = subprocess.run(
             [
@@ -173,16 +180,7 @@ class WorktreeDispatcher:
                 "--title",
                 f"[{task.task_id}] {task.title}",
                 "--body",
-                (
-                    f"Automated scientific implementation for `{task.task_id}`.
-
-"
-                    "- Passed Red-phase gate verification
-"
-                    "- Verified in rootless Podman offline sandbox (`ruff`, `mypy`, `pytest`)
-"
-                    "- `tests/gates/` and `specs/` verified unmodified"
-                ),
+                pr_body,
             ],
             cwd=worktree_path,
             capture_output=True,
@@ -192,8 +190,8 @@ class WorktreeDispatcher:
         return pr_proc.stdout.strip()
 
     def get_ready_tasks(
-        self, workflow: WorkflowPlan, completed_task_ids: set[str]
-    ) -> list[DagTask]:
+        self, workflow: WorkflowDAG, completed_task_ids: set[str]
+    ) -> list[WorkflowTaskNode]:
         """Return DAG tasks whose upstream dependencies have all succeeded."""
         return [
             t

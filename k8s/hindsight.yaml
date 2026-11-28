@@ -47,12 +47,14 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: sci-pipeline-secrets
-                  key: hindsight-api-key
+                  key: hindsight_api_key
+                  optional: true
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: sci-pipeline-secrets
-                  key: openai-api-key
+                  key: llm_api_key
+                  optional: true
           volumeMounts:
             - name: data
               mountPath: /var/lib/hindsight

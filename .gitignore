@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+
+# Pipeline runtime artifacts
+reports/
+research_brief.json
+workflow.yaml
+specs/hindsight_negative_constraints.jsonl
+
+# Node / OpenCode plugin
+node_modules/
+
+# OS
+.DS_Store
