@@ -9,7 +9,8 @@
 # (caddy:alpine, ports 80/443) and the Caddyfile at ~/containers/caddy.
 set -euo pipefail
 
-REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+HELPER_SRC="$SCRIPT_DIR/hosts-helper.py"
 CADDY_DIR="${SCI_PROXY_CADDY_DIR:-$HOME/containers/caddy}"
 CADDY_UNIT="$HOME/.config/containers/systemd/caddy.container"
 CADDY_SERVICE="caddy.service"
@@ -81,10 +82,9 @@ phase_caddy() {
 }
 
 phase_sudo() {
-  local helper_src="$REPO_DIR/mcp/podman-proxy/scripts/hosts-helper.py"
-  [ -f "$helper_src" ] || { warn "helper source missing: $helper_src"; exit 1; }
+  [ -f "$HELPER_SRC" ] || { warn "helper source missing: $HELPER_SRC"; exit 1; }
   info "installing root-owned hosts helper + sudoers rule (password prompt expected)"
-  sudo install -D -o root -g root -m 0755 "$helper_src" "$HELPER_DIR/hosts-helper"
+  sudo install -D -o root -g root -m 0755 "$HELPER_SRC" "$HELPER_DIR/hosts-helper"
 
   local tmp_suffixes
   tmp_suffixes="$(mktemp)"
