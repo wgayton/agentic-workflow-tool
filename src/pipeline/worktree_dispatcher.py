@@ -328,7 +328,17 @@ class WorktreeDispatcher:
     def open_pull_request(self, task: WorkflowTaskNode, worktree_path: Path) -> str:
         """Commit verified changes in the worktree and open a GitHub PR via ``gh``."""
         self.assert_gates_unmodified(worktree_path)
-        branch_name = f"agent/{task.task_id}"
+        # Resolve the branch from the worktree itself: `prepare_worktree` may have
+        # been called with an id that differs from `task.task_id`, and a
+        # reconstructed name would then not exist.
+        branch_proc = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=worktree_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        branch_name = branch_proc.stdout.strip()
 
         subprocess.run(["git", "add", "src/"], cwd=worktree_path, check=True)
         subprocess.run(
