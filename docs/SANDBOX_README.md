@@ -75,3 +75,17 @@ kubectl apply -f container/sandbox-pod.yaml
 * **`SANDBOX_README.md`** *(place in `docs/SANDBOX_README.md` or `container/README.md`)*: Full directory layout, security controls, and step-by-step instructions for building the image, launching worktrees, and deploying to Kubernetes.
 
 &nbsp;
+
+## Local `podman play kube` on SELinux hosts
+
+`podman kube play` does not apply SELinux labels to hostPath volumes. Label the
+worktree tree once before launching the pod:
+
+```sh
+chcon -R -t container_file_t -l s0 /tmp/agentic-worktree/worktree
+podman kube play --userns=keep-id container/sandbox-pod.yaml
+```
+
+Kubernetes needs no equivalent step (fsGroup/MCS relabels the volume). The
+scripted path (`scripts/sandbox/run_worktree_sandbox.sh`) mounts with `:Z` and
+needs no manual relabeling.
