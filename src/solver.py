@@ -1,5 +1,7 @@
 """Mass-conserving two-compartment exchange step (task-core-solver).
 
+# e2e proof artifact: dispatcher PR path verification.
+
 Contract (specs/task-core-solver/gate_contract.json):
     INV-EXCHANGE: sum(y_next) == sum(y_prev), rtol=1e-10, atol=1e-12,
     domain y >= 0, dt > 0.
