@@ -146,13 +146,21 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 ## Project status
 
 - **Gates:** working — read-only, offline, deterministic, enforced in CI (`Gate Verification` is a
-  required check on `main`).
+  required check on `main`). **90 tests green** locally and **26 passed inside the sandbox pod**.
+- **Completed (merged):** red-phase gate authoring + non-vacuous pre-flight (#13), gate-guard
+  registration + phase vocabulary (#14), forbidden-import AST hardening (#15), worktree artifact
+  ordering (#16), fail-closed research synthesis (#17), Hindsight backend (#18), sandbox-pod
+  security/MCP topology + image `pyyaml` fix (#19), repo hygiene (#20).
+- **Verified end-to-end:** fresh worktree from `main` → pre-flight `CORRECT_RED` → offline Podman
+  verify RED → implemented → verify GREEN → deliberately broken implementation classified
+  `NUMERICAL_INVARIANT` → gate tampering detected. Deterministic `--plan-only` runs via
+  `--brief-json`.
+- **Open boundaries:** `opencode run` (the implement step) needs LLM credentials; Hindsight REST
+  paths need verification against a live deployment; in-pod MCP servers run host-side via
+  `opencode.json`.
 - **Tracking:** [Project board](https://github.com/users/wgayton/projects/3) with fields
-  *Pipeline Phase / Gate Status / Retry Count / Worktree Branch*; work is organized under epic
+  *Pipeline Phase / Gate Status / Retry Count / Worktree Branch*; work organized under epic
   [#12](https://github.com/wgayton/agentic-workflow-tool/issues/12).
-- **Remaining:** red-phase gate authoring (#13), gate-guard registration (#14), AST hardening (#15),
-  worktree ordering (#16), real research synthesis (#17), Hindsight backend (#18), sandbox-pod
-  topology (#19), hygiene (#20–#21), and the two end-to-end proofs (#22–#23).
 
 ## Repository structure
 
