@@ -12,6 +12,7 @@ until a required GitHub CI check proves the work is green.
 [![Project board](https://img.shields.io/badge/Project-Agentic%20Workflow%20Tool-gray?logo=github)](https://github.com/users/wgayton/projects/3)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Podman rootless](https://img.shields.io/badge/podman-rootless-blueviolet?logo=podman)
 
 </div>
@@ -197,8 +198,8 @@ repo, honest reports of what was and wasn't verified.
 
 ## License
 
-**Not yet licensed.** No `LICENSE` file exists yet. Until one is added, treat this repository as
-private — `wgayton` — and consider adding an OSI-approved license (e.g., MIT) before wider reuse.
-Note: the sandbox image bundles third-party components (Python scientific stack, Node/OpenCode)
-under their own licenses, and the pipeline's design documents reference StepFun's Step-5-preview
-model under its own (non-OSI) license.
+Released under the [MIT License](LICENSE) — see [LICENSE](LICENSE) for the full text.
+
+Third-party components bundled in the sandbox image (Python scientific stack, Node.js, OpenCode)
+and any models the pipeline may invoke (e.g., StepFun's Step-5-preview) are covered by their own
+licenses, which are not affected by this repository's license.
