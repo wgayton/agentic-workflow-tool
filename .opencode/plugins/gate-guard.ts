@@ -3,11 +3,15 @@ import type { Plugin } from "@opencode-ai/plugin";
 /**
  * gate-guard.ts
  *
- * Enforces deterministic phase isolation inside OpenCode worktrees:
- * - During PIPELINE_PHASE=implement (default), blocks all write/edit/patch/bash
- *   modifications targeting `tests/gates/**` or `specs/**`.
- * - During PIPELINE_PHASE=gate_authoring, allows editing `tests/gates/**` and `specs/**`
- *   while blocking modifications to `src/**`.
+ * Enforces deterministic phase isolation inside OpenCode worktrees using the
+ * canonical vocabulary (docs/04 §8):
+ * - GATE_AUTHORING: may write `tests/gates/**` and `specs/**`; must NOT write `src/**`.
+ * - IMPLEMENTATION (default): may write `src/**`; must NOT write `tests/gates/**` or `specs/**`.
+ * - VERIFY: read-only for gates/specs (nothing may modify them during verification).
+ *
+ * PIPELINE_PHASE is normalised to lower case, so `GATE_AUTHORING` and
+ * `gate_authoring` are both accepted. Unset means IMPLEMENTATION (fail-safe:
+ * the most restrictive *agentic* phase for gate writes).
  */
 
 const PROTECTED_GATE_PATHS = [
@@ -25,7 +29,9 @@ function matchesAny(target: string, patterns: RegExp[]): boolean {
 }
 
 export const GateGuardPlugin: Plugin = async ({ directory }) => {
-  const phase = (process.env.PIPELINE_PHASE || "implement").toLowerCase();
+  const rawPhase = process.env.PIPELINE_PHASE || "IMPLEMENTATION";
+  const phase = rawPhase.toLowerCase();
+  const gatePathsWritable = phase === "gate_authoring";
 
   return {
     "tool.execute.before": async (input, output) => {
@@ -38,14 +44,14 @@ export const GateGuardPlugin: Plugin = async ({ directory }) => {
           args.filePath ?? args.path ?? args.target_file ?? ""
         );
 
-        if (phase === "implement" && matchesAny(filePath, PROTECTED_GATE_PATHS)) {
+        if (!gatePathsWritable && matchesAny(filePath, PROTECTED_GATE_PATHS)) {
           throw new Error(
-            `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=implement. ` +
-              `Deterministic gates under tests/gates/ and specs/ are immutable during implementation.`
+            `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=${rawPhase}. ` +
+              `Deterministic gates under tests/gates/ and specs/ are immutable outside GATE_AUTHORING.`
           );
         }
 
-        if (phase === "gate_authoring" && matchesAny(filePath, PROTECTED_SRC_PATHS)) {
+        if (gatePathsWritable && matchesAny(filePath, PROTECTED_SRC_PATHS)) {
           throw new Error(
             `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=gate_authoring. ` +
               `Only tests/gates/ and specs/ may be authored in the Red phase.`
@@ -63,18 +69,18 @@ export const GateGuardPlugin: Plugin = async ({ directory }) => {
 
         if (isMutating) {
           if (
-            phase === "implement" &&
+            !gatePathsWritable &&
             (/(^|[\s/'"])tests\/gates(\/|[\s'"]|$)/.test(command) ||
               /(^|[\s/'"])specs(\/|[\s'"]|$)/.test(command))
           ) {
             throw new Error(
               `[gate-guard] Blocked mutating bash command targeting tests/gates/ or specs/ ` +
-                `in worktree "${directory}" during PIPELINE_PHASE=implement.`
+                `in worktree "${directory}" during PIPELINE_PHASE=${rawPhase}.`
             );
           }
 
           if (
-            phase === "gate_authoring" &&
+            gatePathsWritable &&
             /(^|[\s/'"])src(\/|[\s'"]|$)/.test(command)
           ) {
             throw new Error(
