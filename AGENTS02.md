@@ -1,4 +1,9 @@
-# AGENTS.md — Research & Scientific Coding Agentic Pipeline
+# AGENTS02.md — Research & Scientific Coding Agentic Pipeline (legacy)
+
+> **Superseded by [AGENTS.md](AGENTS.md).** Kept for history — do not edit. `AGENTS.md` plus
+> [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_Plan_and_Acceptance_Criteria.md) are the
+> current sources of truth.
+
 
 > This file orients any agent (human or AI) contributing to this project. Read it before writing code.
 

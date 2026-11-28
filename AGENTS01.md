@@ -1,5 +1,10 @@
 # AGENTS01.md — Research & Scientific Coding Agentic Pipeline
 
+> **Superseded by [AGENTS.md](AGENTS.md).** Kept for history — do not edit. `AGENTS.md` plus
+> [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_Plan_and_Acceptance_Criteria.md) are the
+> current sources of truth.
+
+
 Guidance for any AI agent (or human) contributing to `agentic_workflow_tool`.
 
 > Read order: `Research & Scientific Coding Agentic Pipeline Architecture.docx` →
