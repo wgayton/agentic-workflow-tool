@@ -9,7 +9,6 @@ attempts) inside the isolated worktree sandbox.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass
 from enum import Enum
@@ -124,20 +123,41 @@ def classify_gate_failure(
 def record_negative_constraint(
     diagnosis: FailureDiagnosis,
     log_path: Path = Path("reports/hindsight_negative_constraints.jsonl"),
-) -> None:
-    """Persist a structured ``negative_constraint`` record for Hindsight ingestion."""
-    bank_id = os.getenv("HINDSIGHT_BANK_ID", "sci-pipeline")
+) -> str:
+    """Persist a ``negative_constraint`` record.
+
+    Hindsight is the primary store; the local JSONL is a fallback queue used when
+    Hindsight is unconfigured or answers non-2xx, so an entry is never silently
+    lost (issue #18). Returns the sink used: ``"hindsight"`` or ``"jsonl"``.
+    """
+    from .hindsight import HindsightClient, HindsightEntry, HindsightUnavailable
+
+    entry = HindsightEntry(
+        task_id=diagnosis.task_id,
+        category="negative_constraint",
+        content=diagnosis.negative_constraint_entry,
+        metadata={"attempt": diagnosis.attempt, "failure_type": diagnosis.category},
+    )
+    client = HindsightClient.from_env()
+    if client.configured:
+        try:
+            if client.retain(entry):
+                return "hindsight"
+        except HindsightUnavailable:
+            pass  # fall through to the local queue
+    bank_id = client.bank_id
     log_path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "bank_id": bank_id,
         "type": "negative_constraint",
         "task_id": diagnosis.task_id,
         "attempt": diagnosis.attempt,
-        "category": diagnosis.category.value,
+        "category": diagnosis.category,
         "content": diagnosis.negative_constraint_entry,
     }
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record) + "\n")
+    return "jsonl"
 
 
 def execute_task_with_retry(
@@ -182,8 +202,6 @@ def execute_task_with_retry(
         extra_feedback = diagnosis.repair_instructions
 
         if diagnosis.category is FailureCategory.GATE_TAMPERING:
-            raise RuntimeError(
-                f"Aborted `{task.task_id}` immediately due to gate tampering."
-            )
+            raise RuntimeError(f"Aborted `{task.task_id}` immediately due to gate tampering.")
 
     return False, worktree_path, diagnoses

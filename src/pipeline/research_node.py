@@ -1,19 +1,42 @@
 """LangGraph Research & Synthesis Node (Phase 2.1).
 
-Queries scientific literature (arXiv/PubMed) and Hindsight memory (`sci-pipeline`)
-to produce a schema-validated `research_brief.json` artifact.
+Literature synthesis is **not** stubbed: the node calls an OpenAI-compatible
+chat-completions endpoint (Open Deep Research / LLM structured output, per
+docs/03 Prompt 2.1) and requires the model to return a JSON payload whose
+``citations`` resolve to the identifiers used by its ``equations``. If no
+endpoint is configured, synthesis **fails closed** rather than fabricating
+sources (issue #17).
 """
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import TypedDict
+from typing import Protocol, TypedDict
 
 from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
-from .schemas import Citation, DatasetSchemaSpec, ResearchBrief, VerifiedEquation
+from .schemas import ResearchBrief
+
+
+class ResearchConfigurationError(RuntimeError):
+    """Raised when literature synthesis cannot run (no endpoint configured)."""
+
+
+class SynthesisError(RuntimeError):
+    """Raised when the research model does not return a usable brief payload."""
+
+
+class Synthesizer(Protocol):
+    """Structured-output literature synthesizer (Open Deep Research / LLM)."""
+
+    def __call__(self, question: str, constraints: list[str]) -> dict:
+        """Return a candidate brief payload (validated against ResearchBrief)."""
+        ...
 
 
 class ResearchState(TypedDict, total=False):
@@ -28,65 +51,118 @@ class ResearchState(TypedDict, total=False):
 
 
 def recall_hindsight_constraints(state: ResearchState) -> ResearchState:
-    """Fetch prior negative_constraints and verified formulas from Hindsight MCP."""
-    # In production, invoke the Hindsight MCP client (`bank_id="sci-pipeline"`).
-    bank_id = os.getenv("HINDSIGHT_BANK_ID", "sci-pipeline")
+    """Fetch prior ``negative_constraint`` entries from Hindsight (fail-open recall)."""
+    from .hindsight import HindsightClient, HindsightUnavailable
+
     existing = state.get("hindsight_constraints", [])
-    note = f"Loaded historical negative constraints from Hindsight bank '{bank_id}'."
+    try:
+        client = HindsightClient.from_env()
+        entries = client.recall_negative_constraints(task_id=state.get("brief_id", "brief-001"))
+    except HindsightUnavailable:
+        entries = []
     return {
-        "hindsight_constraints": [*existing, note],
+        "hindsight_constraints": [*existing, *[e.get("content", "") for e in entries]],
         "retry_count": state.get("retry_count", 0),
     }
 
 
-def synthesize_literature(state: ResearchState) -> ResearchState:
-    """Synthesize retrieved arXiv/PubMed sources into a candidate ResearchBrief."""
+_LLM_SYSTEM_PROMPT = (
+    "You are a scientific research synthesiser. Given the research question and any "
+    "negative_constraints, return ONLY a JSON object matching this shape: "
+    '{"brief_id", "research_question", "summary", "methodology_steps": [..], '
+    '"equations": [{"symbol", "expression_plaintext", "variables", "tolerance_abs", '
+    '"tolerance_rel", "citation_id"}], "dataset_schemas": [{"dataset_name", "format", '
+    '"columns", "invariants"}], "citations": [{"source_id", "title", "authors", '
+    '"year", "excerpt"}], "negative_constraints": [..]}. '
+    "Every citation_id used by an equation MUST appear in citations, and every "
+    "citation must be a real, resolvable source (arXiv ID, DOI, PubMed ID or URL). "
+    "Never invent sources."
+)
+
+
+def llm_synthesizer(question: str, constraints: list[str]) -> dict:
+    """Call an OpenAI-compatible endpoint for structured literature synthesis."""
+    base_url = os.getenv("RESEARCH_LLM_BASE_URL", "").rstrip("/")
+    api_key = os.getenv("RESEARCH_LLM_API_KEY", "")
+    model = os.getenv("RESEARCH_LLM_MODEL", "")
+    if not base_url or not api_key or not model:
+        raise ResearchConfigurationError(
+            "Literature synthesis requires RESEARCH_LLM_BASE_URL, RESEARCH_LLM_API_KEY "
+            "and RESEARCH_LLM_MODEL; refusing to fabricate research sources."
+        )
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": _LLM_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": "Research question: "
+                + question
+                + "\nNegative constraints to respect: "
+                + "\n".join(constraints),
+            },
+        ],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.2,
+    }
+    request = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:  # nosec B310
+            body = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise SynthesisError(f"Literature synthesis call failed: {exc}") from exc
+    try:
+        content = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise SynthesisError(f"Unexpected synthesis response shape: {body!r}") from exc
+    if isinstance(content, list):  # some providers return content blocks
+        content = "".join(str(block.get("text", "")) for block in content)
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise SynthesisError(f"Synthesis content is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise SynthesisError("Synthesis content is not a JSON object")
+    return parsed
+
+
+def synthesize_literature(
+    state: ResearchState, synthesizer: Synthesizer = llm_synthesizer
+) -> ResearchState:
+    """Synthesize retrieved literature sources into a candidate ResearchBrief."""
     question = state["research_question"]
     brief_id = state.get("brief_id", "brief-001")
     constraints = state.get("hindsight_constraints", [])
 
-    # Placeholder synthesis payload; replace with Open Deep Research / LLM structured output call.
+    payload = synthesizer(question, constraints)
     candidate = {
         "brief_id": brief_id,
         "research_question": question,
-        "summary": f"Synthesized scientific methodology and numerical invariants for: {question}",
-        "methodology_steps": [
-            "Validate input dataset schema and physical units via Pandera.",
-            "Implement core numerical solver in double precision (float64).",
-            "Verify conservation laws and boundary tolerances via Hypothesis property tests.",
-        ],
-        "equations": [
-            VerifiedEquation(
-                symbol="primary_invariant",
-                expression_plaintext="u(x, t + Δt) = u(x, t) + Δt · F(u(x, t))",
-                variables={
-                    "u": "State vector (dimensionless)",
-                    "Δt": "Time step (s), must satisfy CFL <= 0.5",
-                },
-                tolerance_abs=1e-8,
-                tolerance_rel=1e-6,
-                citation_id="arxiv:2401.00001",
-            ).model_dump()
-        ],
-        "dataset_schemas": [
-            DatasetSchemaSpec(
-                dataset_name="simulation_state",
-                format="parquet",
-                columns={"step": "int64", "time_s": "float64", "value": "float64"},
-                invariants=["No NaN or Inf values", "time_s strictly monotonic increasing"],
-            ).model_dump()
-        ],
-        "citations": [
-            Citation(
-                source_id="arxiv:2401.00001",
-                title="Deterministic Numerical Schemes for Scientific Computing",
-                authors=["Researcher, A."],
-                year=2024,
-                excerpt="Explicit time-stepping requires CFL <= 0.5 for L2 stability.",
-            ).model_dump()
-        ],
         "negative_constraints": constraints,
     }
+    # All substantive content comes from the synthesizer; missing keys are
+    # absent deliberately so schema validation fails closed instead of
+    # silently substituting placeholder values (issue #17).
+    for key in (
+        "summary",
+        "methodology_steps",
+        "equations",
+        "dataset_schemas",
+        "citations",
+    ):
+        if key in payload:
+            candidate[key] = payload[key]
+    # Fields owned by the synthesizer override the local scaffolding; keys the
+    # synthesizer did not provide are intentionally absent (fail-closed schema
+    # validation rejects incomplete briefs rather than inventing values).
+    for key in ("summary", "methodology_steps", "equations", "dataset_schemas", "citations"):
+        if key in payload:
+            candidate[key] = payload[key]
     return {"draft_brief": candidate}
 
 
@@ -123,10 +199,10 @@ def persist_brief(state: ResearchState) -> ResearchState:
     return state
 
 
-def build_research_graph():
+def build_research_graph(synthesizer: Synthesizer = llm_synthesizer):
     graph = StateGraph(ResearchState)
     graph.add_node("recall_memory", recall_hindsight_constraints)
-    graph.add_node("synthesize", synthesize_literature)
+    graph.add_node("synthesize", lambda state: synthesize_literature(state, synthesizer))
     graph.add_node("validate", validate_research_brief)
     graph.add_node("persist", persist_brief)
 
@@ -145,6 +221,7 @@ def build_research_graph():
 def run_research_synthesis(
     query: str,
     output_path: Path = Path("research_brief.json"),
+    brief_id: str = "brief-001",
 ) -> ResearchBrief:
     """Run the LangGraph research graph and persist the validated brief.
 
@@ -155,7 +232,7 @@ def run_research_synthesis(
     app = build_research_graph()
     result = app.invoke(
         {
-            "brief_id": "brief-001",
+            "brief_id": brief_id,
             "research_question": query,
         }
     )
