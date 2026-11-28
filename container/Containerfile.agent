@@ -38,8 +38,10 @@ RUN uv pip install --no-cache \
     ruff \
     mypy \
     pydantic \
+    pyyaml \
     langgraph \
-    httpx
+    httpx \
+    types-PyYAML
 
 # Pre-install OpenCode CLI / TypeScript runtime tools globally so zero network is needed at runtime
 RUN npm install -g opencode-ai typescript tsx && npm cache clean --force

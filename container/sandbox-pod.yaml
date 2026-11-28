@@ -11,8 +11,14 @@ metadata:
     component: worktree-sandbox
 spec:
   restartPolicy: Never
+  # The image does not declare a USER, so an explicit uid/gid is required for
+  # `runAsNonRoot` to be satisfiable on Kubernetes (a non-root USER in the image
+  # is a follow-up: it must stay compatible with rootless `--userns=keep-id`).
   securityContext:
     runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
     seccompProfile:
       type: RuntimeDefault
   containers:
@@ -27,12 +33,13 @@ spec:
           echo "Running deterministic gate suite in isolated sandbox..."
           ruff check src/ tests/ && mypy src/ && pytest tests/gates/ --timeout=60
       env:
-        - name: HINDSIGHT_MCP_URL
-          value: "http://127.0.0.1:8888/mcp"
-        - name: GITHUB_MCP_URL
-          value: "http://127.0.0.1:8081/mcp"
-        - name: NO_PROXY
-          value: "127.0.0.1,localhost"
+        # MCP servers run host-side and are registered in opencode.json
+        # (hindsight remote + github local); this pod deliberately exposes no
+        # fake in-pod MCP endpoints and no proxy listener.
+        # Direct Hindsight API access, when required, uses the canonical env
+        # contract (HINDSIGHT_URL / HINDSIGHT_API_KEY / HINDSIGHT_BANK_ID).
+        - name: HOME
+          value: "/tmp"
         - name: UV_CACHE_DIR
           value: "/tmp/uv-cache"
       securityContext:
@@ -60,45 +67,19 @@ spec:
         - name: tmp-ephemeral
           mountPath: /tmp
 
-    # 2. MCP Sidecar Container (Holds Scoped Secrets Outside Agent Container)
-    - name: mcp-sidecar
-      image: localhost/sci-agent-sandbox:latest
-      imagePullPolicy: IfNotPresent
-      command: ["/bin/bash", "-c"]
-      args:
-        - |
-          echo "MCP Sidecar ready on 127.0.0.1:8080 (Hindsight) & 127.0.0.1:8081 (GitHub)"
-          sleep infinity
-      env:
-        - name: HINDSIGHT_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: sci-pipeline-secrets
-              key: hindsight_api_key
-              optional: true
-        - name: GITHUB_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: sci-pipeline-secrets
-              key: github_token
-              optional: true
-      securityContext:
-        allowPrivilegeEscalation: false
-        readOnlyRootFilesystem: true
-        capabilities:
-          drop:
-            - ALL
-      resources:
-        requests:
-          cpu: "100m"
-          memory: "256Mi"
-        limits:
-          cpu: "500m"
-          memory: "512Mi"
-      volumeMounts:
-        - name: tmp-ephemeral
-          mountPath: /tmp
-
+  # Single container: the deterministic gate runner. No MCP sidecar (there were
+  # no real MCP servers behind `sleep infinity`), so the agent-runner also holds
+  # no secrets; Hindsight/GitHub access goes through host-side MCP servers
+  # registered in opencode.json, or the canonical HINDSIGHT_* env contract when
+  # the deployment intentionally injects the secret.
+  #
+  # Local Podman (SELinux hosts, e.g. Fedora/RHEL): `podman kube play` does not
+  # relabel hostPath volumes, so label the worktree tree first:
+  #   chcon -R -t container_file_t -l s0 /tmp/agentic-worktree/worktree
+  #   podman kube play --userns=keep-id container/sandbox-pod.yaml
+  # Kubernetes handles this automatically via fsGroup/MCS. The scripted local
+  # path (`scripts/sandbox/run_worktree_sandbox.sh`) mounts with :Z labels and
+  # needs no manual relabeling.
   volumes:
     # For local Podman, override or substitute WORKTREE_PATH before `podman play kube`
     # For Kubernetes, replace hostPath with persistentVolumeClaim or git-sync emptyDir.
