@@ -92,3 +92,26 @@ export const GateGuardPlugin: Plugin = async () => {
 | 3. Report | Post formatted failure diagnostics and attempt counter (e.g., Attempt 1/3) to the GitHub PR. | gh pr comment <pr_id> |
 | 4. Escalate | If attempt == max_retries, apply label gate:needs-human and block downstream DAG nodes. | gh issue edit <issue_id> --add-label gate:needs-human |
 
+
+## 5. Amendment procedure (changing a gate or contract after the fact)
+
+The default rule is absolute: `tests/gates/**` and `specs/**` never change on an implementation
+PR. There is exactly one sanctioned exception, and it is **reviewed and label-gated**:
+
+1. **Open a dedicated PR** from `gate-amendment/<what>` (never bundled with implementation).
+2. **Add the `gate-amendment` label.** The `gate-verify.yml` immutability step is waived only for
+   PRs carrying that label; without it, any change under `tests/gates/` or `specs/` fails CI.
+3. **State, in the PR body:** the defect in the current gate/contract (with the bypass or vacuity
+   it allows), the exact change, and the evidence that the change *strengthens* verification
+   (new vectors now rejected, previously-passing implementation still passing).
+4. **Green gates before and after:** the amendment PR itself must pass `ruff`, `mypy`, and the
+   full gate suite — hardening gates must not be shipped with a red suite.
+5. **Merge only after review.** Gate amendments are never merged by the same pass that authors an
+   implementation.
+6. **Record it:** update this section and `AGENTS.md` if the procedure itself changes.
+
+### Why this exists
+
+Issue #15 found real bypasses in the forbidden-import AST check (`os.system`, `urllib.request`,
+`socket`, `http.client`, `__import__`, `eval`/`exec`). Fixing a broken gate is legitimate — but it
+must be visible, reviewable, and impossible to smuggle into an implementation PR.
