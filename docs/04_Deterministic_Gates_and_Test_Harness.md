@@ -104,8 +104,13 @@ PR. There is exactly one sanctioned exception, and it is **reviewed and label-ga
 3. **State, in the PR body:** the defect in the current gate/contract (with the bypass or vacuity
    it allows), the exact change, and the evidence that the change *strengthens* verification
    (new vectors now rejected, previously-passing implementation still passing).
-4. **Green gates before and after:** the amendment PR itself must pass `ruff`, `mypy`, and the
-   full gate suite — hardening gates must not be shipped with a red suite.
+4. **Gate state before merge:**
+   - Amendments that **harden/change existing green gates**: the full suite must be green.
+   - Amendments that **author new red-phase gates**: the suite is *supposed* to be red. The PR must
+     pass `ruff`/`mypy`, and the new suite must be red **for the right reason** — verified by the
+     pre-flight classifier (`CORRECT_RED`: failure names the missing target module/symbols). Such a
+     PR merges with the required check bypassed by an admin (documented in the PR), and the linked
+     implementation PR is what turns the suite green.
 5. **Merge only after review.** Gate amendments are never merged by the same pass that authors an
    implementation.
 6. **Record it:** update this section and `AGENTS.md` if the procedure itself changes.

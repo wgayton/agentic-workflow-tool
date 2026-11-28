@@ -79,8 +79,8 @@ def test_compile_artifacts_author_gate_tests(tmp_path: Path) -> None:
         specs_root=tmp_path / "specs",
         gates_root=tmp_path / "tests/gates",
     )
-    gate_path = tmp_path / "tests/gates/test_task_alpha.py"
-    assert gate_path.exists(), "gate authoring must write tests/gates/test_<task_id>.py"
+    gate_path = tmp_path / "tests/gates/test_alpha.py"  # declared in the DAG node
+    assert gate_path.exists(), "gate authoring must write the task's declared gate file"
     contract = json.loads(
         (tmp_path / "specs/task-alpha/gate_contract.json").read_text(encoding="utf-8")
     )
@@ -103,7 +103,7 @@ def test_authoring_is_idempotent_and_verifies_mapping(tmp_path: Path) -> None:
         specs_root=tmp_path / "specs",
         gates_root=tmp_path / "tests/gates",
     )
-    gate = tmp_path / "tests/gates/test_task_alpha.py"
+    gate = tmp_path / "tests/gates/test_alpha.py"
     assert gate.exists()
     # A hand-mangled (vacuous) gate must be detected when regenerating.
     gate.write_text("def test_nothing() -> None:\n    pass\n", encoding="utf-8")
@@ -148,7 +148,7 @@ def test_generated_gate_is_correctly_red(tmp_path: Path) -> None:
             sys.executable,
             "-m",
             "pytest",
-            str(tmp_path / "tests/gates/test_task_alpha.py"),
+            str(tmp_path / "tests/gates/test_alpha.py"),
             "-x",
             "-q",
         ],
