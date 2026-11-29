@@ -1,7 +1,9 @@
 # 07 — Memorilla Integration (latent semantic memory for prompt-bound phases)
 
-> Status: implemented in code (tests green); live deployment is a **[LAB]** step
-> gated on GPU VRAM — see §5. Tracked as issue **#49**.
+> **Status: optional compressor, disabled by default.** The integration is complete and
+> was live-verified on 2026-11-29 (see §6); the operator then disabled the service, so it is
+> **off** by default and the pipeline behaves exactly as it did before #49. Enable/disable
+> instructions: §8. Tracked as issue **#49**.
 
 ## 1. What Memorilla is (verified, sources cited)
 
@@ -198,26 +200,42 @@ service's perspective, and the existing backend selection
 (`torch.cuda.is_available()` → upstream `MemoryVLLM`) picks it up with no code
 change. Until then the CPU build is the working path.
 
-## 8. Disabled on the lab (2026-11-29) — and how to re-enable
+## 8. Optional compressor — disabled by default (2026-11-29)
 
-The integration is complete and verified (§6), but the operator disabled the
-service for now, so nothing in this repository should assume it is running:
+**What it is in this project:** an *optional* compressor for the prompt-bound phases —
+Phase 2 research synthesis (`MEMORILLA_URL` set) and, via MCP tools, agent sessions.
+It is **not** a dependency of anything: the pipeline runs identically without it, and the
+durable memory bank remains Hindsight.
 
-- `systemctl --user disable --now memorilla.service` — the Quadlet file
-  `~/.config/containers/systemd/memorilla.container` is **kept** (re-enabling is
-  one command); no wants-symlink remains, so it does not start at login.
-- The `memorilla` entry is removed from `opencode.json` — no session may wait on
-  or error against a dead endpoint. Re-add it (see §4) and restart the OpenCode
-  service when turning the service back on.
-- `MEMORILLA_URL` is **not set** anywhere, so `research_node.default_synthesizer()`
-  keeps selecting the LLM path — the pipeline behaves exactly as before #49.
-- The `memorilla-models` volume (24 GB of weights) is **kept**, so a re-enable
-  needs no re-download.
+**Default state = disabled** (operator decision, 2026-11-29):
 
-**Re-enable (when wanted):**
+| Signal | Disabled (default) | Effect |
+|---|---|---|
+| `memorilla.service` (Quadlet) | disabled, not running, no wants-symlink → does not start at login | `:8899`/`:8898` refuse connections |
+| `opencode.json` | no `memorilla` MCP entry | sessions never wait on a dead endpoint |
+| `MEMORILLA_URL` | not set anywhere | `research_node.default_synthesizer()` selects the LLM path — byte-identical to pre-#49 behaviour |
+| `memorilla-models` volume | **kept** (24 GB) | re-enabling needs no re-download |
+| Quadlet unit + code + docs | **kept** | re-enabling is a two-command change |
+
+### Enable
 
 ```bash
-systemctl --user enable --now memorilla.service          # Quadlet, web_net, :8899/:8898
-curl -s http://127.0.0.1:8899/health                     # expect status: ok
-# re-add the "memorilla" remote server to opencode.json (see §4) and restart the service
+systemctl --user enable --now memorilla.service        # Quadlet: web_net, :8899 REST / :8898 MCP
+curl -s http://127.0.0.1:8899/health                   # expect {"status":"ok",...}
+# 1) pipeline (Phase 2 research synthesis):
+export MEMORILLA_URL="http://127.0.0.1:8899"
+# 2) agent sessions: re-add the "memorilla" remote server to opencode.json (§4) and
+#    restart the OpenCode service (new env vars only reach it after a restart)
 ```
+
+### Disable
+
+```bash
+systemctl --user disable --now memorilla.service
+unset MEMORILLA_URL                                   # or remove it from the environment
+# remove the "memorilla" entry from opencode.json; the config hot-reload drops the tools
+```
+
+In either state the contract is the same: fail-closed. With `MEMORILLA_URL` set but the
+service unreachable, synthesis raises `SynthesisError` instead of degrading the brief, and
+the gates remain the only arbiter of correctness.
