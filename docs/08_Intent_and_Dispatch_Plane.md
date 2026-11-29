@@ -204,25 +204,51 @@ keys (`epic`, `story`, `assignee`, `labels`, `story_points`) make swimlanes a qu
 
 ## 7. SD-5 — GitHub Projects v2 projection
 
-Postgres is authoritative; GitHub is a projection driven off `events` through one idempotent
-adapter (`github_sync` dedupes by node id + content hash).
+**Verified 2026-11-29.** Postgres is authoritative; GitHub is a projection driven off `events`
+through one idempotent adapter (`github_sync` dedupes by node id + content hash). The board used is
+**project #3 *Agentic Workflow Tool*** (`users/wgayton/projects/3`).
 
 | Plane entity | GitHub artifact | Timing |
 |---|---|---|
 | Epic | Issue, label `epic`, a project item | on create |
-| Story | Issue, label `story`, **parented to the epic issue** (native sub-issues — the board already exposes `Parent issue` / `Sub-issues progress`) | on create |
+| Story | Issue, label `story`, parented to the epic issue | on create |
 | Acceptance criteria | checkboxes in the story issue body | with the story |
-| Task | **nothing until first `ready`**, then an Issue (`task`, `agent-task`) linked to its story issue | lazily, so issue count tracks dispatchable work |
+| Task | **nothing until first `ready`**, then an Issue (`task`, `agent-task`) linked to its story issue | lazily, so issue count tracks *dispatchable* work |
 | Assignment / run | comment on the task issue (`Attempt 1/3 — verify GREEN`) + labels | on verdict only, never on heartbeats |
 | Done | issue closed, card → Done | on `done` |
 
-Project fields: `Status` (Todo/In Progress/Done — exists) plus `Pipeline Phase`, `Gate Status`,
-`Retry Count`, `Worktree Branch`, `Agent`, `Blocked reason`, `Epic`, `Story Points`, which **do not
-exist on project #3 today** and must be created idempotently by `ensure_fields()`
-(`createProjectV2Field`) before any update. The adapter is thin and testable without network:
-writes go through a `ProjectsClient` interface; tests use recorded fixtures.
+### Fields — what actually exists
+
+`gh api graphql ... fields` on project #3 **already contains** the four canonical fields (re-verified
+2026-11-29 after an earlier audit wrongly reported them missing: that audit read a field list
+truncated at 20, and the custom fields sort *after* the built-ins):
+
+| Field | Type / options | Source of truth |
+|---|---|---|
+| `Status` | single-select: `Todo` / `In Progress` / `Done` | matches the state machine |
+| `Pipeline Phase` | single-select: `Research & Plan`, `Spec & Gate Contract`, `Red-Phase Gate Authoring`, `Implementation`, `Verify`, `Infrastructure`, `Chore`, `Done` | `docs/06` canonical vocabulary |
+| `Gate Status` | single-select: `Not Started`, `Phase Isolation`, `RED-Verified`, `GREEN`, `Needs-Human`, `N/A` | `docs/06` canonical vocabulary |
+| `Retry Count` | number | `tasks.attempt` |
+| `Worktree Branch` | text | `tasks.branch` |
+
+`ensure_fields()` therefore treats those five as **pre-existing no-ops** and creates only the three
+genuinely missing ones, idempotently: `Agent` (text), `Blocked reason` (text), `Story Points`
+(number). Single-select values are set **by option name**, never by a hard-coded option id — ids are
+per-field and opaque, names are the documented vocabulary.
+
+### The `gh`-backed client
+
+`src/dispatch/gh_client.py` implements `ProjectsClient` by shelling out to `gh api graphql`
+(orchestration code is permitted `subprocess`; Rule 4 forbids it only in the target modules under
+`src/models/`). `GH_TOKEN` comes from the environment, never the repo.
+
+**Board hygiene applying the mapping (#43):** the two open board items — `#12` (epic) and `#43`
+(credential-backed implement loop) — were reconciled to the documented vocabulary: `#43` was missing
+`Retry Count` and `Worktree Branch`, and `#12`'s body still described work that has since merged.
+Both now carry the full field set and an accurate remaining-work summary.
 
 ---
+
 
 ## 8. Implementation phases and acceptance criteria
 
@@ -252,11 +278,16 @@ Each phase is its own branch + PR; `tests/gates/**` and `specs/**` stay untouche
 - `TestClient` round-trip for every table row in §6.3; default bind `127.0.0.1`, host/port from env.
 - Caddy route + `docs/INSTALL_GUIDE` runbook; no-auth risk stated in `AGENTS.md`.
 
-### Phase D — GitHub projection (SD-5)
-- `src/dispatch/github_projects.py` behind `ProjectsClient`; `ensure_fields()` creates the missing
-  project fields idempotently; sync is resumable after a mid-sync crash.
-- Tests use fixtures only (no network); a manual `POST /sync/github` against the real board is the
-  **[LAB]** acceptance step.
+### Phase D — GitHub projection (SD-5) — **DONE (completed 2026-11-29)**
+- `src/dispatch/github_projects.py` behind a `@runtime_checkable` `ProjectsClient`; sync is resumable
+  after a mid-sync crash.
+- `src/dispatch/gh_client.py` is the real `gh api graphql` implementation: lazy task materialisation
+  (no issue until first `ready`), field writes only when the state hash moves, the hash recorded at
+  issue creation so the next pass does not re-write what it just set, and heartbeats never reach the
+  API.
+- `ensure_fields()` verifies the existing board first and creates only the three genuinely missing
+  fields (`Agent`, `Blocked reason`, `Story Points`); branch protection, labels and field presence
+  were run against the live board as the **[LAB]** acceptance step (see §7).
 
 ### Phase E — MCP + skill guidance (SD-1..SD-4)
 - `mcp/intent/` MCP server (wrapping the REST API, `opencode.json` registration) plus
@@ -267,10 +298,12 @@ Each phase is its own branch + PR; `tests/gates/**` and `specs/**` stay untouche
 - Pure client of `GET /board` + `POST /tasks/{id}/transition`; no schema changes.
 
 ### Remaining work to call the plane operational
-1. **`gh`-backed `ProjectsClient`** (Phase D's last mile) — GraphQL implementation of
-   `add_issue` / `comment` / `add_issue_to_project` / `ensure_fields` / `set_field`, driven by
-   `GH_TOKEN` from the environment (never the repo, per `AGENTS.md` rule 6). The interface and the
-   fixture tests already pin the shape.
+`gh`-backed `ProjectsClient` — removed 2026-11-29 (`src/dispatch/gh_client.py`); the interface and
+the fixture tests had already pinned its shape.
+
+1. **Board mapping verified, not assumed.** An earlier audit reported the canonical board fields as
+   missing because it read a field list truncated at 20; the custom fields sort *after* the built-ins
+   and were present all along. §7 now records the verified field inventory and option vocabulary.
 2. **Phase E** MCP + skill, and **Phase F** kanban UI.
 3. **Wire the existing dispatcher** (`src/pipeline/worktree_dispatcher.py`) to claim/transition/
    record runs through this plane, so `execute_task_with_retry` is a client rather than the
