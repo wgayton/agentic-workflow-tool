@@ -645,3 +645,49 @@ volumes preserve state) and route `<pod>:<port>`.
 Uninstall: `bash mcp/podman-proxy/scripts/install.sh --uninstall` (removes the
 sudoers rule + helper; sites and hosts entries persist; caddy is left running as
 shared infrastructure).
+## 12. Memorilla compression service (optional, issue #49) — CPU build
+
+[Memorilla](https://github.com/snap-stanford/memorilla) (Stanford SNAP,
+arXiv:2610.21375, Apache-2.0) compresses an entire document collection into a
+fixed budget of query-dependent memory tokens for a frozen LLM. It ships **no
+HTTP or MCP server**, so this repo adds a thin wrapper
+(`container/memorilla-service/`) that exposes REST for the pipeline
+(`src/pipeline/memorilla.py`) and **MCP tools for agent sessions**. Design and
+verified/unverified claims: [`docs/07_Memorilla_Integration.md`](07_Memorilla_Integration.md).
+
+**CPU by decision** (2026-11-29): the 12 GB GPU cannot hold Qwen3-8B bf16 plus
+the encoder, so the image installs upstream *without* vLLM and the service runs
+its CPU adapter (upstream `MemoryModule` + `MemoryLLM`/transformers + a CPU
+encoder). First run downloads ~25 GB into the `memorilla-models` volume.
+
+```bash
+# build (from repo root) and run via Quadlet (web_net, 127.0.0.1:8899)
+podman build -t localhost/memorilla-service:latest -f container/Containerfile.memorilla .
+systemctl --user daemon-reload && systemctl --user start memorilla.service
+curl -s http://127.0.0.1:8899/health                       # status + backend
+curl -s -X POST http://127.0.0.1:8898/mcp \                   # MCP handshake
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"0.1"}}}'
+```
+
+MCP tools (same capabilities as the REST surface): `memorilla_compress`,
+`memorilla_answer`, `memorilla_health`. Register in `opencode.json` (already
+done, env-driven like the Hindsight server):
+
+```bash
+export MEMORILLA_MCP_URL="http://127.0.0.1:8898/mcp"     # separate MCP port; no trailing slash
+export MEMORILLA_API_KEY=""                              # optional, loopback-only
+# new env vars only reach the OpenCode service after a restart (Part 7)
+```
+
+Pipeline side (`MEMORILLA_URL`, `MEMORILLA_MAX_TOKENS`, `MEMORILLA_TIMEOUT`):
+when `MEMORILLA_URL` is set, Phase 2 research synthesis uses
+`research_node.memorilla_synthesizer` instead of the OpenAI-compatible LLM
+endpoint — with the same payload contract, and fail-closed (an unreachable or
+non-JSON response raises `SynthesisError` instead of degrading the brief).
+
+**Expected latency:** Qwen3-8B on 32 CPU cores is a few tokens/second, so a
+256-token digest takes minutes — fine for one research call per run, not for
+interactive use. `/health` reports `degraded` with the reason when the model
+cannot load, and every call then fails explicitly rather than returning an empty
+answer. Measured outcomes belong on the issue (#49).

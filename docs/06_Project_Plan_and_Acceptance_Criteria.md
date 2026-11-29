@@ -69,6 +69,28 @@ K8s secret `sci-pipeline-secrets` in namespace `sci-pipeline` with keys `HINDSIG
 **Depends on:** INFRA-3.
 **Fixes:** endpoint/naming drift found in #18; persistence moved to external Postgres in #47.
 
+### A4b. Memorilla compression service + MCP — *MEM-1* (issue #49)
+
+**Acceptance criteria**
+- `ruff check src/ tests/ && mypy src/ && pytest tests/ -q` → clean, all green (**CI-enforced**).
+- `pytest tests/pipeline/test_memorilla.py -q` → client payload/guard/fail-closed coverage, research-graph selection only when `MEMORILLA_URL` is set, no credentials in payloads.
+- `git grep -n MEMORILLA_ -- src docs container` → one canonical env contract documented in `docs/07` and INSTALL_GUIDE §12.
+- `podman build -t localhost/memorilla-service:latest -f container/Containerfile.memorilla .` → exit 0; `python -c "import memorilla, memorilla.llm, memorilla.memory"` inside the image works without vLLM.
+- **[LAB]** running service: `curl -s http://127.0.0.1:8899/health` → `status` present; `POST http://127.0.0.1:8898/mcp` `initialize` → `serverInfo.name == "memorilla"` and `tools/list` → `memorilla_compress/answer/health`.
+- **[LAB]** one `POST /v1/compress` over a small collection → a `MemoryCompression`-shaped answer, or an explicit error (never an empty/fabricated digest); record latency on #49.
+**Depends on:** INFRA-4 (Podman lab), MEM-0 (docs/07).
+
+### A4b. Memorilla compression service + MCP — *MEM-1* (issue #49)
+
+**Acceptance criteria**
+- `ruff check src/ tests/ && mypy src/ && pytest tests/ -q` → clean, all green (**CI-enforced**).
+- `pytest tests/pipeline/test_memorilla.py -q` → client payload/guard/fail-closed coverage, research-graph selection only when `MEMORILLA_URL` is set, no credentials in payloads.
+- `git grep -n MEMORILLA_ -- src docs container` → one canonical env contract documented in `docs/07` and INSTALL_GUIDE §12.
+- `podman build -t localhost/memorilla-service:latest -f container/Containerfile.memorilla .` → exit 0; `python -c "import memorilla, memorilla.llm, memorilla.memory"` inside the image works without vLLM.
+- **[LAB]** running service: `curl -s http://127.0.0.1:8899/health` → `status` present; `POST http://127.0.0.1:8898/mcp` `initialize` → `serverInfo.name == "memorilla"` and `tools/list` → `memorilla_compress/answer/health`.
+- **[LAB]** one `POST /v1/compress` over a small collection → a `MemoryCompression`-shaped answer, or an explicit error (never an empty/fabricated digest); record latency on #49.
+**Depends on:** INFRA-4 (Podman lab), MEM-0 (docs/07).
+
 ### A5. Build the sandbox image — *INFRA-5*
 **Acceptance criteria**
 - `podman build -t localhost/sci-agent-sandbox:latest -f container/Containerfile.agent .` → exit 0.

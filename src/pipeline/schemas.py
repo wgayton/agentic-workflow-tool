@@ -65,6 +65,20 @@ class GateRequirement(BaseModel):
     description: str
 
 
+class MemoryCompression(BaseModel):
+    """Result of a Memorilla compression call over a document collection.
+
+    ``text`` is the frozen decoder's readout for ``query`` given ``memory_tokens``
+    latent tokens distilled from ``documents`` — see
+    ``docs/07_Memorilla_Integration.md`` and arXiv:2610.21375.
+    """
+
+    query: str
+    documents: int = Field(..., ge=0)
+    memory_tokens: int = Field(..., gt=0)
+    text: str = Field(..., min_length=1)
+
+
 class WorkflowTaskNode(BaseModel):
     task_id: str = Field(..., pattern=r"^task-[a-z0-9-]+$")
     title: str

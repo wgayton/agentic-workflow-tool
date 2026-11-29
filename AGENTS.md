@@ -42,6 +42,7 @@ criteria in [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_
 | End-to-end dispatch | Verified: fresh worktree from `main` → pre-flight **CORRECT_RED** → offline Podman verify RED → implemented → verify **GREEN** → broken impl classified `NUMERICAL_INVARIANT` → gate tampering detected. Remaining boundary: `opencode run` implement step needs LLM credentials |
 | Sandbox image | Builds locally (`podman build -f container/Containerfile.agent`); verified running the full gate suite in a pod (needs `chcon` on SELinux hosts, see `docs/SANDBOX_README.md`) |
 | Hindsight | Client + env contract implemented (#18); **REST paths verified against live v1.3.0 and found wrong** (`/v1/default/banks/…`, see docs/INSTALL_GUIDE §6) — client fix pending (#18). **Memory store moved to external shared Postgres 2026-11-29 (#47)** — the embedded pg0 store lived in the container layer and was lost on any container recreate |
+| Memorilla (optional) | Client + research-graph selection + tests green; Podman service with REST **and MCP** (`container/memorilla-service/`, CPU build) — live run and MCP round-trip are **[LAB]** (#49), documented in docs/07 |
 | Lab-mode plan-only | `run_pipeline --plan-only --brief-json <file>` runs deterministically and emits validated artifacts (#22) |
 | Repo + board | `main` protected (required check `Gate Verification`); labels incl. `priority:P0/P1/P2`, `chore`, `gate-amendment`; Projects v2 fields + items synced |
 
