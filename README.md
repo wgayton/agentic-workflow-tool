@@ -136,6 +136,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 | [AGENTS.md](AGENTS.md) | **start here** — orientation, rules, conventions for contributors/agents |
 | [docs/06_Project_Plan_and_Acceptance_Criteria.md](docs/06_Project_Plan_and_Acceptance_Criteria.md) | every task for full functionality, with deterministic acceptance criteria |
 | [docs/Research & Scientific Coding Agentic Pipeline Architecture.md](docs/Research%20&%20Scientific%20Coding%20Agentic%20Pipeline%20Architecture.md) | end-to-end architecture |
+| [docs/08_Intent_and_Dispatch_Plane.md](docs/08_Intent_and_Dispatch_Plane.md) | story-based intent, recursive decomposition and the agent dispatch plane (Postgres SSOT + REST) |
 | [docs/01_Implementation_Roadmap_and_WBS.md](docs/01_Implementation_Roadmap_and_WBS.md) | roadmap & work breakdown (GitHub-centric) |
 | [docs/02_Schemas_and_Contracts_Spec.md](docs/02_Schemas_and_Contracts_Spec.md) | schemas, contracts, workflow YAML, CI gate |
 | [docs/03_Agentic_Task_Prompts_Catalog.md](docs/03_Agentic_Task_Prompts_Catalog.md) | standardized agent prompts |
