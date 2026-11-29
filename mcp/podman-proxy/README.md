@@ -105,8 +105,17 @@ attach those to a shared network instead.
   `journalctl --user -u caddy.service`.
 - `caddy validate failed` → the site file is bad; the server rolls back and the
   error includes caddy's message. Fix and retry, or `proxy_remove`.
-- TLS warnings in the browser → caddy uses its internal CA for `*.home.arpa`;
-  trust `caddy_data` root cert or use `curl -k`.
+- TLS warnings in the browser / `curl` without `-k` → caddy uses its internal CA
+  for `*.home.arpa`. Export and trust the root once:
+  ```bash
+  podman cp caddy:/data/caddy/pki/authorities/local/root.crt ~/containers/caddy/rootCA.crt
+  sudo cp ~/containers/caddy/rootCA.crt /etc/pki/ca-trust/source/anchors/sci-proxy-root.crt
+  sudo update-ca-trust        # system store: curl, OpenSSL, browsers
+  ```
+  For node/bun-based clients, appending works without system changes:
+  `export NODE_EXTRA_CA_CERTS="$HOME/containers/caddy/rootCA.crt"`.
+- Pointing MCP clients through the proxy: keep the bank-scoped path, e.g.
+  `export HINDSIGHT_MCP_URL="https://hindsight-api.home.arpa/mcp/sci-pipeline/"`.
 - Everything the MCP did: `~/.local/state/sci-proxy/journal.jsonl`.
 
 ## Uninstall
