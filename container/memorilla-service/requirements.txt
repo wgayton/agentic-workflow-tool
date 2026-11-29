@@ -6,3 +6,7 @@ uvicorn>=0.32
 pydantic>=2.7
 # mcp 2.x renamed FastMCP to MCPServer and changed the mount API; pin v1
 mcp>=1.5,<2
+# memorilla.data (build_messages/apply_chat_template) imports `datasets` even on
+# the inference-only path, and datasets needs pyarrow
+datasets==4.1.1
+pyarrow>=21.0.0,<26

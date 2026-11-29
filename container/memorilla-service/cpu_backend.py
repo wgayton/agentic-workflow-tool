@@ -115,8 +115,11 @@ class CpuMemoryModel:
 
         if not documents:
             raise ValueError("Memorilla needs at least one document")
-        doc_embeds = self.embed(documents)
-        question_embeds = self.embed([question])
+        # Match the memory module's parameter dtype (its checkpoint is bfloat16;
+        # a float32/bf16 mix raises "mat1 and mat2 must have the same dtype").
+        dtype = next(self.memory.parameters()).dtype
+        doc_embeds = self.embed(documents).to(dtype)
+        question_embeds = self.embed([question]).to(dtype)
         num = self.memory.num_memories
         messages = build_messages(question, system_prompt or DEFAULT_SYSTEM_PROMPT, num_memories=num)
         prompt = apply_chat_template(self.tokenizer, messages, add_generation_prompt=True)

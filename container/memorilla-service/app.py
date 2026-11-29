@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 MEMORILLA_TASK = os.getenv("MEMORILLA_TASK", "pmv2")
@@ -92,6 +93,19 @@ def _ensure_loaded() -> Any:
 # ---------------------------------------------------------------------------
 # MCP server (tools mirror the REST contract)
 # ---------------------------------------------------------------------------
+#: Hosts the MCP transport must accept. The homelab reaches this service through
+#: the caddy proxy (https://memorilla-api.home.arpa/mcp) as well as loopback, and
+#: the SDK's DNS-rebinding protection rejects any other Host header
+#: ("Invalid Host header"), so both are allowlisted explicitly.
+MCP_ALLOWED_HOSTS = [
+    h.strip()
+    for h in os.getenv(
+        "MEMORILLA_MCP_ALLOWED_HOSTS",
+        "memorilla-api.home.arpa,localhost,localhost:8898,127.0.0.1,127.0.0.1:8898",
+    ).split(",")
+    if h.strip()
+]
+
 mcp = FastMCP(
     "memorilla",
     instructions=(
@@ -100,6 +114,7 @@ mcp = FastMCP(
         "answer one query with a frozen LLM."
     ),
     stateless_http=True,
+    transport_security=TransportSecuritySettings(allowed_hosts=MCP_ALLOWED_HOSTS),
 )
 
 
