@@ -104,7 +104,7 @@ service runs in a rootless Podman **pod** with a local Ollama backend — no
 hosted-LLM key and no Kubernetes cluster. (The `latest` image otherwise
 requires `HINDSIGHT_API_LLM_API_KEY` at startup and exits without it.)
 
-#### GPU support (recommended — detect before starting the containers)
+#### GPU support (verified 2026-11-28: RTX 4070 SUPER, qwen3:4b at 100% GPU)
 
 Ollama runs CPU-only unless the container is given GPU devices. Detect and wire
 the GPU first; the `podman run` for `ollama` below then gets the extra flags.
@@ -143,7 +143,10 @@ podman volume create ollama-data
 podman volume create hindsight-data
 
 # the pod: API+MCP on 127.0.0.1:30888, web UI on 127.0.0.1:9999
-podman pod create --name hindsight-pod -p 127.0.0.1:30888:8888 -p 127.0.0.1:9999:9999
+# --network web_net is REQUIRED for the proxy routes (§11): pod DNS name
+# "hindsight-pod" must resolve from the caddy container; pasta-mode pods
+# (the default network) are unreachable from other containers.
+podman pod create --name hindsight-pod --network web_net -p 127.0.0.1:30888:8888 -p 127.0.0.1:9999:9999
 
 podman run -d --pod hindsight-pod --name ollama \
   -v ollama-data:/root/.ollama docker.io/ollama/ollama:latest
