@@ -128,10 +128,21 @@ loaded (too little RAM, download failure, …), `/health` reports
 tool/REST call returns an explicit error — so neither the pipeline nor an agent
 can mistake a missing model for an empty answer.
 
-**Expected performance (stated, not measured):** Qwen3-8B on 32 CPU cores is
-roughly a few tokens per second, so a 256-token digest takes minutes. That is
-acceptable for one research call per pipeline run but not for interactive use;
-measure the real number and record it on #49.
+**Measured on this host (2026-11-29, CPU, 32 cores):** a 3-document
+`/v1/compress` call returned a valid `MemoryCompression` (16 memory tokens, digest
+on-topic for the query) in **73.5 s** wall-clock, including the model reload from
+the volume after a container restart. That is acceptable for one research call per
+pipeline run and not for interactive use.
+
+Bugs the fail-closed health surfaced before that (each fixed, each reported
+exactly rather than degrading silently): `mcp` 2.x renamed `FastMCP` (pin
+`mcp<2`); the MCP sub-app owns the path `/mcp/` internally, so MCP is served on its
+own port `:8898`; upstream `MemoryModule.from_pretrained` takes a single path (we
+mirror `MemoryVLLM.from_pretrained`'s snapshot_download logic); a missing `Path`
+import; `memorilla.data` needs `datasets` even on the inference path; the encoder's
+float32 output must be cast to the memory module's bfloat16; and the MCP SDK's
+DNS-rebinding protection rejects the proxied Host header unless `memorilla-api.home.arpa`
+is in `TransportSecuritySettings.allowed_hosts`.
 
 ## 6. Verification status
 
@@ -141,7 +152,8 @@ measure the real number and record it on #49.
 | Client behaviour, fail-closed paths, research-graph selection | **Verified** — `pytest tests/pipeline/test_memorilla.py` (offline, mocked HTTP) + full gates green |
 | Container build | **[LAB]** — CPU image build log recorded on #49 |
 | Client behaviour, fail-closed paths, research-graph selection | **Verified** — `pytest tests/pipeline/test_memorilla.py` (offline, mocked HTTP) + full gates green |
-| Live serve + MCP round-trip | **[LAB]** — CPU run; measured outcome recorded on #49 (including encoder-vs-vLLM equivalence caveat) |
+| Live serve + MCP round-trip | **Verified 2026-11-29 [LAB]** — `/health` 200 (`model loaded`, `backend: cpu-transformers`); MCP `initialize` via loopback **and** via `https://memorilla-api.home.arpa/mcp`; `tools/call memorilla_health` → ok; pipeline client `MemorillaClient.from_env().compress(...)` → valid `MemoryCompression` (73.5 s) |
+| Encoder-vs-vLLM equivalence | **Not verified** (no CUDA host to compare against) — our CPU encoder approximates upstream's vLLM `task="embed"` |
 ## 7. Remote models (e.g. NVIDIA-hosted): what works and what cannot
 
 Asked and checked on 2026-11-29. The short answer: **Memorilla itself must run

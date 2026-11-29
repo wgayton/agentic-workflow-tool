@@ -686,8 +686,10 @@ when `MEMORILLA_URL` is set, Phase 2 research synthesis uses
 endpoint — with the same payload contract, and fail-closed (an unreachable or
 non-JSON response raises `SynthesisError` instead of degrading the brief).
 
-**Expected latency:** Qwen3-8B on 32 CPU cores is a few tokens/second, so a
-256-token digest takes minutes — fine for one research call per run, not for
-interactive use. `/health` reports `degraded` with the reason when the model
+**Measured latency (2026-11-29):** 73.5 s for a 3-document `/v1/compress` call
+(16 memory tokens) including the model reload — fine for one research call per
+run, not for interactive use. The service is also published through the caddy
+proxy (`https://memorilla-api.home.arpa/mcp`, added via the podman-proxy MCP), and
+the MCP transport allowlists that host plus loopback. `/health` reports `degraded` with the reason when the model
 cannot load, and every call then fails explicitly rather than returning an empty
 answer. Measured outcomes belong on the issue (#49).
