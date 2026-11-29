@@ -4,6 +4,7 @@
   "description": "OpenCode lifecycle plugins for the scientific coding pipeline",
   "devDependencies": {
     "@opencode-ai/plugin": "latest",
+    "@opencode/plugin": "2.4.2",
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0"
   }

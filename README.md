@@ -179,7 +179,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 ├── k8s/hindsight.yaml       # memory service (namespace sci-pipeline)
 ├── scripts/                 # verify_task.sh · run_worktree_sandbox.sh · bootstrap_local_lab.sh
 ├── .github/workflows/       # gate-verify.yml (required) · task-dispatch.yml (one-shot)
-├── .opencode/plugins/       # gate-guard.ts lifecycle hook
+├── .opencode/plugins/       # gate-guard.ts lifecycle hook · hindsight/ memory plugin
 ├── pyproject.toml · package.json · tsconfig.json · opencode.json*
 └── 05_Pipeline_Task_Tracker.xlsx
 ```
