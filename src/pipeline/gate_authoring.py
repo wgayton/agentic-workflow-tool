@@ -63,8 +63,11 @@ def _load_target_module():
 
 def test_contract_file_is_valid() -> None:
     contract = _load_contract()
-    for key in ("target_module", "test_file", "required_symbols", "max_runtime_seconds"):
+    for key in ("target_module", "test_file", "max_runtime_seconds"):
         assert contract.get(key), f"contract missing or empty: {{key}}"
+    # required_symbols may legitimately be empty until the spec agent declares the
+    # module's public symbols, so only the key itself is required.
+    assert "required_symbols" in contract, "contract missing key: required_symbols"
 
 
 def test_required_symbols_exist() -> None:
@@ -88,10 +91,14 @@ def test_contract_markers_present() -> None:
     contract = _load_contract()
     tolerances = contract.get("numerical_tolerances") or {{}}
     schemas = contract.get("dataframe_contracts") or {{}}
-    assert tolerances or schemas, "contract declares no tolerances or dataframe contracts"
-    module = _load_target_module()
+    module = _load_target_module()  # RED until the target module exists
+    # A task with no tolerances and no schema contracts (e.g. a decomposed step
+    # that implements no verified equation) has nothing further to assert here:
+    # the import check above is the whole check, and it is still non-vacuous.
     for invariant_id in tolerances:
-        assert hasattr(module, "__doc__"), invariant_id  # module must be importable
+        assert hasattr(module, "__doc__"), invariant_id
+    for schema_name in schemas:
+        assert hasattr(module, "__doc__"), schema_name
 
 
 def test_import_and_smoke_call_runtime() -> None:

@@ -18,8 +18,12 @@ class Citation(BaseModel):
 
 class VerifiedEquation(BaseModel):
     symbol: str = Field(..., description="Identifier such as 'navier_stokes_momentum'")
-    expression_plaintext: str = Field(..., description="Canonical equation in plain/Unicode notation")
-    variables: dict[str, str] = Field(default_factory=dict, description="Symbol -> physical units & definition")
+    expression_plaintext: str = Field(
+        ..., description="Canonical equation in plain/Unicode notation"
+    )
+    variables: dict[str, str] = Field(
+        default_factory=dict, description="Symbol -> physical units & definition"
+    )
     tolerance_abs: float = Field(default=1e-6, gt=0.0)
     tolerance_rel: float = Field(default=1e-5, gt=0.0)
     citation_id: str
@@ -28,7 +32,9 @@ class VerifiedEquation(BaseModel):
 class DatasetSchemaSpec(BaseModel):
     dataset_name: str
     format: Literal["parquet", "csv", "hdf5", "zarr", "json"]
-    columns: dict[str, str] = Field(..., description="Column name -> expected dtype / Pandera check")
+    columns: dict[str, str] = Field(
+        ..., description="Column name -> expected dtype / Pandera check"
+    )
     invariants: list[str] = Field(default_factory=list)
 
 
@@ -89,6 +95,15 @@ class WorkflowTaskNode(BaseModel):
     gates: list[GateRequirement] = Field(..., min_length=1)
     required_symbols: list[str] = Field(default_factory=list)
     sandbox_mode: Literal["implement", "verify"] = "implement"
+    derived_from: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Research provenance: which parts of the ResearchBrief this task "
+            "implements, as 'methodology_step[2]', 'equation:INV-EXCHANGE' and "
+            "'dataset:simulation_state' markers. Empty means hand-authored (no "
+            "declared provenance); the task then inherits the full brief contract."
+        ),
+    )
 
 
 class WorkflowDAG(BaseModel):
@@ -98,6 +113,26 @@ class WorkflowDAG(BaseModel):
     brief_id: str
     hindsight_bank_id: str = "sci-pipeline"
     tasks: list[WorkflowTaskNode] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def validate_disjoint_ownership(self) -> WorkflowDAG:
+        """No two tasks may claim the same target file.
+
+        Disjoint ownership is what lets tasks be dispatched (and merged) in
+        parallel: a file claimed by two tasks is an unavoidable conflict.
+        """
+        owner: dict[str, str] = {}
+        for task in self.tasks:
+            for path in task.target_files:
+                existing = owner.get(path)
+                if existing is not None and existing != task.task_id:
+                    raise ValueError(
+                        f"Target file '{path}' is claimed by both '{existing}' and "
+                        f"'{task.task_id}'; tasks must own disjoint files to be "
+                        "dispatched in parallel."
+                    )
+                owner[path] = task.task_id
+        return self
 
     @model_validator(mode="after")
     def validate_acyclic_dag(self) -> WorkflowDAG:

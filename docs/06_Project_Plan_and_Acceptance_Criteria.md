@@ -360,6 +360,52 @@ Same acceptance criteria pattern as C2 for `task-core-solver` / `tests/gates/tes
 
 ---
 
+## Phase G — Team orchestration & project management
+
+The pipeline verifies scientific code deterministically; what is still missing to orchestrate a
+*team* of coding agents across a multi-task project is: real task decomposition (G1, implemented),
+role-specialised agents (G2), concurrent dispatch with a merge order and a resumable run ledger
+(G3), idempotent GitHub/Projects v2 management with human escalation (G4), and executable research
+tolerances in generated gates (G5).
+
+### G1. Research brief → N-task decomposition — *ORCH-1*
+
+**Acceptance criteria**
+
+- Task count matches the brief: for the two-step `queue-brief-001` brief (one dataset schema, two
+  methodology steps) the DAG has **4** tasks (data + 2 steps + integrate):
+  `python -m src.pipeline.run_pipeline --query "x" --plan-only --brief-json <brief>` then
+  `python -c "import yaml;d=yaml.safe_load(open('workflow.yaml'));print(len(d['tasks']))"` → `4`.
+- No research output dropped — every `methodology_step[i]`, `equations[].symbol` and
+  `dataset_schemas[].dataset_name` appears in some task's `derived_from`:
+  `pytest tests/pipeline/test_task_decomposer.py -q` → exit 0 (`test_every_methodology_step_becomes_a_task`,
+  `test_every_equation_is_claimed_by_a_task`, `test_every_dataset_schema_becomes_a_task`).
+- Deterministic: decomposing the same brief twice yields an identical DAG
+  (`test_decomposition_is_deterministic`).
+- Disjoint ownership, enforced by schema: two tasks claiming one file are rejected
+  (`test_ownership_is_disjoint_and_enforced`).
+- Contracts scoped to owned research output: a task's `gate_contract.json` carries only the
+  equations it implements and the datasets it consumes; hand-authored nodes inherit the full brief
+  (`test_decomposed_contracts_are_scoped_to_owned_research_output`,
+  `test_hand_authored_tasks_inherit_the_full_brief_contract`).
+- Generated gates are RED **for the right reason** before implementation (missing module, not an
+  empty contract): `test_decomposed_gate_suite_is_correctly_red_before_implementation` and
+  `test_generated_gate_for_a_task_without_equations_is_not_self_defeating`.
+- Per-task verification: verify mode runs the dispatched task's own gate file, never the whole
+  `tests/gates/` directory (sibling tasks are legitimately still RED):
+  `pytest tests/pipeline/test_sandbox_verify_target.py -q` → exit 0.
+- Whole-repo gate: `ruff check src/ tests/ && mypy src/ && pytest tests/ -q` → clean, all green
+  (**CI-enforced**).
+
+### G2–G5. Remaining orchestration slices (planned)
+
+| ID | Slice | Primary gap closed |
+|---|---|---|
+| ORCH-2 | Role-specialised agents (planner / spec / gate-author / implementer / reviewer / diagnostician) with structured handoff artifacts under `specs/<task_id>/handoffs/` | no agent team; one generic prompt |
+| ORCH-3 | Concurrent ready-set dispatch, explicit merge ordering, persistent run ledger (`reports/runs/<run_id>.json`) with resume | serial execution; no run state |
+| ORCH-4 | Idempotent GitHub Issue + Projects v2 sync (GraphQL), label/field state machine, automatic `gate:needs-human` escalation after N attempts | duplicate issues; manual board sync |
+| ORCH-5 | Executable research tolerances: generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only |
+
 ## Dependency graph (summary)
 
 ```

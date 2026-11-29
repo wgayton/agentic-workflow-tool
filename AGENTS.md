@@ -44,6 +44,8 @@ criteria in [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_
 | Hindsight | Client + env contract implemented (#18); **REST paths verified against live v1.3.0 and found wrong** (`/v1/default/banks/…`, see docs/INSTALL_GUIDE §6) — client fix pending (#18). **Memory store moved to external shared Postgres 2026-11-29 (#47)** — the embedded pg0 store lived in the container layer and was lost on any container recreate. **Harness plugin added 2026-11-29** (`.opencode/plugins/hindsight/`): recall-on-prompt injection, idle auto-retain, `hindsight_recall`/`hindsight_retain` tools — fail-safe with a circuit breaker, see docs/INSTALL_GUIDE §7.1 |
 | Memorilla | **Optional compressor, disabled by default.** Integration live-verified 2026-11-29 (REST `:8899`, MCP `:8898` + proxy, `/v1/compress` 73.5 s), then disabled: `memorilla.service` off, no MCP entry in `opencode.json`, `MEMORILLA_URL` unset (pipeline unchanged from pre-#49). Enable/disable: `docs/07` §8 (#49) |
 | Lab-mode plan-only | `run_pipeline --plan-only --brief-json <file>` runs deterministically and emits validated artifacts (#22) |
+| Task decomposition | **Deterministic brief → N-task DAG** (ORCH-1): one task per `methodology_step`, per `dataset_schema`, per equation, + an integration node; provenance in `derived_from`; disjoint file ownership; per-task verify selection. Roles/concurrency/board sync still open (docs/06 Phase G) |
+| Intent & dispatch plane | **Implemented 2026-11-29** (Phases A-D, `docs/08`): Epic -> Story -> AC intent, deterministic recursive decomposition, guarded task state machine, assignments + leases, SQLite/Postgres stores, no-auth REST API, GitHub Projects v2 projection. Postgres is authoritative; GitHub/files are projections |
 | Repo + board | `main` protected (required check `Gate Verification`); labels incl. `priority:P0/P1/P2`, `chore`, `gate-amendment`; Projects v2 fields + items synced |
 
 **Always confirm** against `git log`/the board before assuming; if this file disagrees with the
@@ -65,6 +67,8 @@ agentic-workflow-tool/
 │   ├── 04_Deterministic_Gates_and_Test_Harness.md  # gate SOP
 │   ├── 05 -> ../05_Pipeline_Task_Tracker.xlsx      # task tracker (repo root)
 │   ├── 06_Project_Plan_and_Acceptance_Criteria.md  # full plan, deterministic acceptance criteria
+│   ├── 07_Memorilla_Integration.md               # optional prompt compression (disabled by default)
+│   ├── 08_Intent_and_Dispatch_Plane.md  # story-based intent + agent dispatch plane (Postgres SSOT)
 │   ├── INSTALL_GUIDE.md                            # local lab setup (Podman, k3s/kind, Hindsight)
 │   └── SANDBOX_README.md                           # sandbox architecture
 ├── specs/                          # READ-ONLY contracts
@@ -76,11 +80,24 @@ agentic-workflow-tool/
 │   ├── pipeline/                   # Phase 2-4 orchestration
 │   │   ├── research_node.py        # Phase 2.1 LangGraph research synthesis
 │   │   ├── dag_planner.py          # Phase 2.2 DAG planner + GitHub issue compiler
+│   │   ├── task_decomposer.py      # Phase 2.2 deterministic ResearchBrief -> task DAG
 │   │   ├── gate_compiler.py        # Phase 3 spec.md + gate_contract.json compiler
 │   │   ├── worktree_dispatcher.py  # Phase 4 Podman worktree dispatcher
 │   │   ├── failure_diagnostician.py# Phase 4 diagnose + bounded retry + Hindsight logging
 │   │   ├── run_pipeline.py         # end-to-end CLI (--query, --plan-only, --max-retries, ...)
 │   │   └── schemas.py              # Pydantic v2 models
+│   ├── intent/                     # story-based intent + recursive decomposition (docs/08)
+│   │   ├── schemas.py              # Epic -> Story -> AcceptanceCriterion
+│   │   └── decomposer.py           # deterministic recursive decomposition into a task DAG
+│   └── dispatch/                   # dispatch plane: agents, assignments, leases, runs, events
+│       ├── state.py                # guarded task state machine (board columns are states)
+│       ├── models.py               # agents / tasks / assignments / runs / events records
+│       ├── service.py              # claim / transition / heartbeat / expire_leases / record_run
+│       ├── repository.py           # storage protocol + SQLite implementation (dev/test/CI)
+│       ├── postgres.py             # Postgres implementation (single source of truth)
+│       ├── api.py                  # REST service, no auth (loopback/Caddy only)
+│       ├── github_projects.py      # GitHub Projects v2 projection behind ProjectsClient
+│       └── schema.sql              # Postgres DDL + the v_board projection
 │   └── models/                     # target implementation code (e.g. ode_stepper.py)
 ├── container/
 │   ├── Containerfile.agent         # sandbox image (Python 3.11 + scientific stack + Node/OpenCode)

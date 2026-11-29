@@ -136,6 +136,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 | [AGENTS.md](AGENTS.md) | **start here** — orientation, rules, conventions for contributors/agents |
 | [docs/06_Project_Plan_and_Acceptance_Criteria.md](docs/06_Project_Plan_and_Acceptance_Criteria.md) | every task for full functionality, with deterministic acceptance criteria |
 | [docs/Research & Scientific Coding Agentic Pipeline Architecture.md](docs/Research%20&%20Scientific%20Coding%20Agentic%20Pipeline%20Architecture.md) | end-to-end architecture |
+| [docs/08_Intent_and_Dispatch_Plane.md](docs/08_Intent_and_Dispatch_Plane.md) | story-based intent, recursive decomposition and the agent dispatch plane (Postgres SSOT + REST) |
 | [docs/01_Implementation_Roadmap_and_WBS.md](docs/01_Implementation_Roadmap_and_WBS.md) | roadmap & work breakdown (GitHub-centric) |
 | [docs/02_Schemas_and_Contracts_Spec.md](docs/02_Schemas_and_Contracts_Spec.md) | schemas, contracts, workflow YAML, CI gate |
 | [docs/03_Agentic_Task_Prompts_Catalog.md](docs/03_Agentic_Task_Prompts_Catalog.md) | standardized agent prompts |
@@ -156,6 +157,11 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
   verify RED → implemented → verify GREEN → deliberately broken implementation classified
   `NUMERICAL_INVARIANT` → gate tampering detected. Deterministic `--plan-only` runs via
   `--brief-json`.
+- **Task decomposition (ORCH-1):** a research brief becomes an N-task DAG — one task per methodology
+  step, per dataset schema and per verified equation, plus an integration node — with research
+  provenance on every task, disjoint file ownership, contracts scoped to what each task implements,
+  and per-task (not whole-directory) gate verification. Role-specialised agents, concurrency and
+  GitHub Projects v2 sync are the next slices (`docs/06` Phase G).
 - **Open boundaries:** `opencode run` (the implement step) needs LLM credentials; Hindsight REST
   paths need verification against a live deployment; in-pod MCP servers run host-side via
   `opencode.json`.
@@ -172,9 +178,9 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 ├── tests/gates/             # READ-ONLY deterministic gates
 ├── src/
 │   ├── models/ode_stepper.py            # task-01-solver implementation
-│   └── pipeline/                        # research_node, dag_planner, gate_compiler,
-│                                        # worktree_dispatcher, failure_diagnostician,
-│                                        # run_pipeline, schemas
+│   └── pipeline/                        # research_node, task_decomposer, dag_planner,
+│                                        # gate_compiler, worktree_dispatcher,
+│                                        # failure_diagnostician, run_pipeline, schemas
 ├── container/               # Containerfile.agent, sandbox-pod.yaml (podman play kube / kubectl)
 ├── k8s/hindsight.yaml       # memory service (namespace sci-pipeline)
 ├── scripts/                 # verify_task.sh · run_worktree_sandbox.sh · bootstrap_local_lab.sh

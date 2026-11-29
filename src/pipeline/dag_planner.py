@@ -2,6 +2,11 @@
 
 Compiles a verified ``ResearchBrief`` into an acyclic ``workflow.yaml`` DAG and
 optionally emits linked GitHub Issues via the ``gh`` CLI.
+
+Decomposition itself lives in :mod:`src.pipeline.task_decomposer`: every
+methodology step, verified equation and dataset schema of the brief becomes at
+least one task, so the research output is fully represented as dispatchable work
+instead of the fixed two-node template this module used to emit.
 """
 
 from __future__ import annotations
@@ -11,82 +16,26 @@ from pathlib import Path
 
 import yaml
 
-from .schemas import GateRequirement, ResearchBrief, WorkflowDAG, WorkflowTaskNode
+from src.pipeline.schemas import ResearchBrief, WorkflowDAG
+from src.pipeline.task_decomposer import DecompositionError, decompose_research_brief
+
+__all__ = [
+    "DecompositionError",
+    "compile_workflow_dag",
+    "create_github_issues",
+    "write_workflow_yaml",
+]
 
 
-def compile_workflow_dag(brief: ResearchBrief) -> WorkflowDAG:
-    """Transform a ResearchBrief into an acyclic task DAG with deterministic gates."""
-    tasks: list[WorkflowTaskNode] = []
+def compile_workflow_dag(brief: ResearchBrief, *, brief_slug: str | None = None) -> WorkflowDAG:
+    """Transform a ResearchBrief into an acyclic task DAG with deterministic gates.
 
-    # 1. Data schema & Pandera validation task
-    if brief.dataset_schemas:
-        tasks.append(
-            WorkflowTaskNode(
-                task_id="task-data-schema",
-                title=f"[{brief.brief_id}] Implement Pandera dataset schemas",
-                description=(
-                    "Implement Pandera schemas and loaders for datasets: "
-                    f"{', '.join(d.dataset_name for d in brief.dataset_schemas)}."
-                ),
-                depends_on=[],
-                target_files=["src/data_contracts.py"],
-                gate_files=["tests/gates/test_data_contracts.py"],
-                gates=[
-                    GateRequirement(
-                        gate_type="pandera",
-                        target_path="tests/gates/test_data_contracts.py",
-                        description="Validate column dtypes, nullability, and physical invariants.",
-                    ),
-                    GateRequirement(
-                        gate_type="mypy",
-                        target_path="src/data_contracts.py",
-                        description="Enforce strict static typing.",
-                    ),
-                ],
-                required_symbols=["load_dataset"],
-            )
-        )
-
-    # 2. Core numerical / scientific solver task
-    solver_deps = ["task-data-schema"] if brief.dataset_schemas else []
-    eq_list = ", ".join(eq.symbol for eq in brief.equations) or "core_algorithm"
-    tasks.append(
-        WorkflowTaskNode(
-            task_id="task-core-solver",
-            title=f"[{brief.brief_id}] Implement scientific solver ({eq_list})",
-            description=(
-                f"Implement methodology steps from {brief.brief_id}. "
-                f"Must respect negative constraints: {brief.negative_constraints}"
-            ),
-            depends_on=solver_deps,
-            target_files=["src/solver.py"],
-            gate_files=["tests/gates/test_solver_invariants.py"],
-            gates=[
-                GateRequirement(
-                    gate_type="pytest",
-                    target_path="tests/gates/test_solver_invariants.py",
-                    description="Verify analytical benchmarks and numerical tolerances.",
-                ),
-                GateRequirement(
-                    gate_type="hypothesis",
-                    target_path="tests/gates/test_solver_invariants.py",
-                    description="Fuzz conservation laws and boundary stability.",
-                ),
-                GateRequirement(
-                    gate_type="ruff",
-                    target_path="src/solver.py",
-                    description="Enforce Ruff lint and formatting rules.",
-                ),
-            ],
-            required_symbols=["solve"],
-        )
-    )
-
-    return WorkflowDAG(
-        workflow_name=f"workflow-{brief.brief_id}",
-        brief_id=brief.brief_id,
-        tasks=tasks,
-    )
+    Deterministic (same brief -> same DAG) and fail-closed: a brief whose research
+    output cannot be fully represented as tasks raises :class:`DecompositionError`
+    rather than emitting a DAG that silently drops methodology steps, verified
+    equations or dataset schemas.
+    """
+    return decompose_research_brief(brief, brief_slug=brief_slug)
 
 
 def write_workflow_yaml(dag: WorkflowDAG, output_path: Path) -> Path:
@@ -98,14 +47,21 @@ def write_workflow_yaml(dag: WorkflowDAG, output_path: Path) -> Path:
 
 
 def create_github_issues(dag: WorkflowDAG, dry_run: bool = True) -> list[str]:
-    """Create linked GitHub Issues for each DAG node using ``gh issue create``."""
+    """Create linked GitHub Issues for each DAG node using ``gh issue create``.
+
+    Issue bodies carry the task's research provenance (which methodology step /
+    verified equation / dataset schema it implements) so the implementing agent
+    can trace the work back to the research brief.
+    """
     created: list[str] = []
     for task in dag.tasks:
         deps = ", ".join(task.depends_on) if task.depends_on else "None"
+        provenance = ", ".join(f"`{entry}`" for entry in task.derived_from) or "not declared"
         body = (
             f"### Workflow: `{dag.workflow_name}` (Brief: `{dag.brief_id}`)\n\n"
             f"**Depends On:** {deps}\n"
-            f"**Target Files:** `{', '.join(task.target_files)}`\n"
+            f"**Research Provenance:** {provenance}\n"
+            f"**Target Files (exclusive ownership):** `{', '.join(task.target_files)}`\n"
             f"**Read-Only Gate Files:** `{', '.join(task.gate_files)}`\n\n"
             f"#### Description\n{task.description}\n"
         )
@@ -129,8 +85,8 @@ def create_github_issues(dag: WorkflowDAG, dry_run: bool = True) -> list[str]:
 
 
 if __name__ == "__main__":
-    brief_file = Path("specs/brief-001_research_brief.json")
+    brief_file = Path("research_brief.json")
     brief = ResearchBrief.model_validate_json(brief_file.read_text(encoding="utf-8"))
     dag = compile_workflow_dag(brief)
-    out = write_workflow_yaml(dag, Path("specs/workflow.yaml"))
-    print(f"Compiled {len(dag.tasks)} tasks into {out}")
+    out = write_workflow_yaml(dag, Path("workflow.yaml"))
+    print(f"Decomposed {len(brief.methodology_steps)} steps into {len(dag.tasks)} tasks -> {out}")

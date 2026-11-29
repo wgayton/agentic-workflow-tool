@@ -122,7 +122,43 @@ phases:
       create_or_update_pr: true
       add_github_labels: ["gate:passed"]
       retain_hindsight_tag: "verified_implementation"
-## 4. GitHub Actions Hard Merge Gate (.github/workflows/gate-verify.yml)
+## 4. Deterministic Task Decomposition (Phase 2.2)
+
+`src/pipeline/task_decomposer.py` compiles a validated `ResearchBrief` into a `WorkflowDAG`
+(`workflow.yaml`). It is deterministic and fail-closed: the same brief always yields the same DAG,
+and a brief whose research output cannot be fully represented as tasks raises `DecompositionError`
+instead of emitting a DAG that silently drops work.
+
+**Decomposition rules** (in order):
+
+1. One task per `dataset_schemas` entry — a dataset-contract task owning `src/data/<dataset>.py`.
+2. One task per `methodology_steps` entry — owning `src/steps/<NN>_<slug>.py`, chained in the order
+   the method states the steps, and additionally depending on every dataset-contract task whose
+   dataset name the step text names.
+3. Every `equations` entry is attached to the first step whose text names its symbol or expression;
+   an equation no step names falls to the final step, so no verified equation is dropped.
+4. When the DAG has more than one node, one integration task (`src/integration/<slug>.py`) depends
+   on every other task.
+
+**Provenance.** Each node records `derived_from` markers — `methodology_step[2]`,
+`equation:INV-EXCHANGE`, `dataset:simulation_state` — which is what
+`gate_compiler.compile_task_artifacts` uses to scope each `gate_contract.json` to the equations the
+task implements and the dataset schemas it consumes (its own plus its ancestors'). A hand-authored
+node with no `derived_from` markers inherits the full brief contract.
+
+**Ownership.** `WorkflowDAG` rejects two tasks claiming the same `target_files` entry: disjoint
+ownership is what lets tasks be dispatched and merged in parallel. The `src/` layout convention is
+`src/data/<dataset>.py`, `src/steps/<NN>_<slug>.py`, `src/integration/<slug>.py`.
+
+**Symbols are not invented here.** Decomposed tasks start with `required_symbols: []`; names,
+signatures and dtypes are a spec-authoring decision recorded in `specs/<task_id>/spec.md` and the
+gate contract before implementation.
+
+**Dispatch precondition.** Generated `specs/<task_id>/` and `tests/gates/test_<task_id>.py` must be
+committed to `main` (gate-amendment review) before Phase 4 dispatch; `WorktreeDispatcher` fails fast
+with `WorktreeArtifactError` when a fresh worktree from `main` lacks them.
+
+## 5. GitHub Actions Hard Merge Gate (.github/workflows/gate-verify.yml)
 
 name: Deterministic Scientific Gate Verification
 

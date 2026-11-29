@@ -34,7 +34,32 @@ fi
 echo "[Sandbox] Starting rootless Podman container '${CONTAINER_NAME}' in '${MODE}' mode..."
 
 NETWORK_ARGS=("--network=none")
-CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest tests/gates/ --timeout=60")
+# Verify only the task's own gate suite: a decomposed DAG has sibling tasks whose
+# gates are legitimately still RED, and running the whole directory would fail
+# every task. The contract's test_file is authoritative (same rule as
+# scripts/gates/verify_task.sh); fall back to the whole directory only when the
+# contract is missing or names a file that is not present in the worktree.
+# The contract is read from the HOST path; only the pytest target is a container path.
+GATE_TARGET="/workspace/tests/gates"
+CONTRACT_PATH=""
+if [[ -f "${ABS_WORKTREE}/specs/${TASK_ID}/gate_contract.json" ]]; then
+  CONTRACT_PATH="${ABS_WORKTREE}/specs/${TASK_ID}/gate_contract.json"
+elif [[ -f "${ABS_WORKTREE}/specs/gate_contract.json" ]]; then
+  CONTRACT_PATH="${ABS_WORKTREE}/specs/gate_contract.json"
+fi
+if [[ -n "${CONTRACT_PATH}" ]]; then
+  RESOLVED="$(python - "${CONTRACT_PATH}" <<'PY' 2>/dev/null || true
+import json
+import sys
+
+print(json.load(open(sys.argv[1], encoding="utf-8")).get("test_file", ""))
+PY
+)"
+  if [[ -n "${RESOLVED}" && -f "${ABS_WORKTREE}/${RESOLVED}" ]]; then
+    GATE_TARGET="/workspace/${RESOLVED}"
+  fi
+fi
+CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest ${GATE_TARGET} --timeout=60")
 
 if [[ "${MODE}" == "gate_authoring" ]]; then
   # Red-phase gate authoring: agent may write tests/gates/** and specs/**, never src/**.
