@@ -166,7 +166,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 ## Repository structure
 
 ```
-├── AGENTS.md · README.md · AGENTS01.md · AGENTS02.md (legacy)
+├── AGENTS.md · README.md
 ├── docs/                    # design set + plan + install/sandbox guides
 ├── specs/                   # READ-ONLY task contracts
 ├── tests/gates/             # READ-ONLY deterministic gates
