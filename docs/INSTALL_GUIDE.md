@@ -645,11 +645,16 @@ volumes preserve state) and route `<pod>:<port>`.
 Uninstall: `bash mcp/podman-proxy/scripts/install.sh --uninstall` (removes the
 sudoers rule + helper; sites and hosts entries persist; caddy is left running as
 shared infrastructure).
-## 12. Memorilla compression service (optional, issue #49) — CPU build
+## 12. Memorilla compression service (optional compressor, issue #49) — CPU build, **disabled by default**
 
 [Memorilla](https://github.com/snap-stanford/memorilla) (Stanford SNAP,
 arXiv:2610.21375, Apache-2.0) compresses an entire document collection into a
-fixed budget of query-dependent memory tokens for a frozen LLM. It ships **no
+fixed budget of query-dependent memory tokens for a frozen LLM. It is an
+**optional** input to prompt-bound phases: the pipeline is fully functional
+without it, and it is **disabled by default** (service off, no MCP entry in
+`opencode.json`, `MEMORILLA_URL` unset → research synthesis uses the normal LLM
+path). Enable/disable steps are in [`docs/07`](07_Memorilla_Integration.md) §8;
+the commands below show how to turn it on when you want it. It ships **no
 HTTP or MCP server**, so this repo adds a thin wrapper
 (`container/memorilla-service/`) that exposes REST for the pipeline
 (`src/pipeline/memorilla.py`) and **MCP tools for agent sessions**. Design and

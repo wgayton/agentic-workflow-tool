@@ -141,6 +141,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 | [docs/03_Agentic_Task_Prompts_Catalog.md](docs/03_Agentic_Task_Prompts_Catalog.md) | standardized agent prompts |
 | [docs/04_Deterministic_Gates_and_Test_Harness.md](docs/04_Deterministic_Gates_and_Test_Harness.md) | gate SOP (red-phase, immutability, escalation) |
 | [docs/INSTALL_GUIDE.md](docs/INSTALL_GUIDE.md) · [docs/SANDBOX_README.md](docs/SANDBOX_README.md) | environment & sandbox setup |
+| [docs/07_Memorilla_Integration.md](docs/07_Memorilla_Integration.md) | optional prompt-context compressor (REST + MCP) — **disabled by default**; §8 has enable/disable steps |
 | [05_Pipeline_Task_Tracker.xlsx](05_Pipeline_Task_Tracker.xlsx) | task tracker |
 
 ## Project status
