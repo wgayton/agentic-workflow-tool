@@ -134,6 +134,75 @@ An **AMD** GPU uses the `docker.io/ollama/ollama:rocm` image instead with
 `--device /dev/kfd --device /dev/dri` (no CDI spec needed). Without a GPU, omit
 the flags — CPU inference works as-is.
 
+#### Auto-start on login (Quadlet — verified 2026-11-28)
+
+The pod is managed by systemd **user** units, so it survives reboots and restarts
+failed containers. Three files in `~/.config/containers/systemd/`:
+
+```ini
+# hindsight-pod.pod
+[Unit]
+Description=Hindsight memory service pod (API+MCP 30888, UI 9999)
+[Pod]
+PodName=hindsight-pod
+# REQUIRED for the proxy routes (§11): pod DNS name must resolve from caddy
+Network=web_net
+PublishPort=127.0.0.1:30888:8888
+PublishPort=127.0.0.1:9999:9999
+[Install]
+WantedBy=default.target
+
+# ollama.container
+[Container]
+ContainerName=ollama
+Pod=hindsight-pod.pod
+Image=docker.io/ollama/ollama:latest
+Volume=ollama-data:/root/.ollama
+AddDevice=nvidia.com/gpu=all
+Environment=NVIDIA_DRIVER_CAPABILITIES=compute,utility
+[Service]
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+
+# hindsight-server.container
+[Container]
+ContainerName=hindsight-server
+Pod=hindsight-pod.pod
+Image=ghcr.io/vectorize-io/hindsight:latest
+Volume=hindsight-data:/var/lib/hindsight
+Environment=HINDSIGHT_BANK_ID=sci-pipeline
+Environment=HINDSIGHT_DATA_DIR=/var/lib/hindsight
+Environment=HINDSIGHT_API_LLM_PROVIDER=ollama
+Environment=HINDSIGHT_API_LLM_MODEL=qwen3:4b
+Environment=HINDSIGHT_API_LLM_BASE_URL=http://localhost:11434
+Secret=hindsight_api_key,type=env,target=HINDSIGHT_API_KEY
+[Service]
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user start ollama.service hindsight-server.service
+loginctl enable-linger "$USER"          # run the units at boot without a login session
+```
+
+Quadlet gotchas hit live:
+
+- **`Pod=` references the file, not the unit**: `Pod=hindsight-pod.pod`. Using the
+  generated unit name (`hindsight-pod-pod.service`) is rejected with
+  *"pod … is not Quadlet based"*.
+- **`systemctl --user enable` fails on generated units** (*"transient or
+  generated"*) — boot enablement comes from the `[Install]` sections (the
+  generator writes `default.target.wants` symlinks). Use `daemon-reload` +
+  `start`, matching the caddy quadlet gotcha in Part 11.
+- Migrating from manual `podman run` containers: `podman rm -f` them first, or
+  the quadlet start collides on container names.
+
 ### 6a. Rootless Podman (verified path)
 
 ```bash
