@@ -41,7 +41,7 @@ criteria in [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_
 | Epic #12 work items | **#13, #14, #15, #16, #17, #18, #19, #20 merged** (PRs #27–#33); #22 code merged (PR #34); #23 verified end-to-end |
 | End-to-end dispatch | Verified: fresh worktree from `main` → pre-flight **CORRECT_RED** → offline Podman verify RED → implemented → verify **GREEN** → broken impl classified `NUMERICAL_INVARIANT` → gate tampering detected. Remaining boundary: `opencode run` implement step needs LLM credentials |
 | Sandbox image | Builds locally (`podman build -f container/Containerfile.agent`); verified running the full gate suite in a pod (needs `chcon` on SELinux hosts, see `docs/SANDBOX_README.md`) |
-| Hindsight | Client + env contract implemented (#18); **REST paths verified against live v1.3.0 and found wrong** (`/v1/default/banks/…`, see docs/INSTALL_GUIDE §6) — client fix pending (#18). **Memory store moved to external shared Postgres 2026-11-29 (#47)** — the embedded pg0 store lived in the container layer and was lost on any container recreate |
+| Hindsight | Client + env contract implemented (#18); **REST paths verified against live v1.3.0 and found wrong** (`/v1/default/banks/…`, see docs/INSTALL_GUIDE §6) — client fix pending (#18). **Memory store moved to external shared Postgres 2026-11-29 (#47)** — the embedded pg0 store lived in the container layer and was lost on any container recreate. **Harness plugin added 2026-11-29** (`.opencode/plugins/hindsight/`): recall-on-prompt injection, idle auto-retain, `hindsight_recall`/`hindsight_retain` tools — fail-safe with a circuit breaker, see docs/INSTALL_GUIDE §7.1 |
 | Memorilla | **Optional compressor, disabled by default.** Integration live-verified 2026-11-29 (REST `:8899`, MCP `:8898` + proxy, `/v1/compress` 73.5 s), then disabled: `memorilla.service` off, no MCP entry in `opencode.json`, `MEMORILLA_URL` unset (pipeline unchanged from pre-#49). Enable/disable: `docs/07` §8 (#49) |
 | Lab-mode plan-only | `run_pipeline --plan-only --brief-json <file>` runs deterministically and emits validated artifacts (#22) |
 | Repo + board | `main` protected (required check `Gate Verification`); labels incl. `priority:P0/P1/P2`, `chore`, `gate-amendment`; Projects v2 fields + items synced |
@@ -96,6 +96,7 @@ agentic-workflow-tool/
 │   ├── gate-verify.yml             # required CI check on PRs to main
 │   └── task-dispatch.yml           # manual one-shot task dispatch
 ├── .opencode/plugins/gate-guard.ts # lifecycle hook blocking gate/spec edits during IMPLEMENTATION
+│                                   # + hindsight/index.ts — bank recall-on-prompt, idle retain, tools
 ├── pyproject.toml, package.json, tsconfig.json, opencode.json*
 └── 05_Pipeline_Task_Tracker.xlsx
 ```

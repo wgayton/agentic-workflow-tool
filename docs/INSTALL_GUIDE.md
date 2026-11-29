@@ -470,6 +470,49 @@ local package needed:
 - The archived npm package `@modelcontextprotocol/server-github` is unmaintained
   ("no security guarantees") — do not reintroduce it via `npx` or `bunx`.
 
+### 7.1 Hindsight harness plugin (`.opencode/plugins/hindsight/`)
+
+Beyond the Hindsight **MCP** server (registered in `opencode.json`, provides the
+native `hindsight_*` tools), the repo ships an OpenCode **plugin** that wires the
+harness itself to the memory bank:
+
+1. **Recall-on-prompt** — when a session's context is assembled, memories relevant
+   to the latest user prompt are recalled and injected into the system prompt
+   (once per distinct prompt).
+2. **Auto-retain on idle** — when a session goes idle, new turns are appended to a
+   per-session document (`document_id: opencode-session-<sessionID>`) in the bank.
+3. **Agent tools** — `hindsight_recall` / `hindsight_retain` for explicit
+   search/storage of verified approaches and `negative_constraint` lessons.
+
+The service is **optional**: every call is fail-safe (per-request timeout,
+circuit breaker after 3 consecutive failures with a 10-minute cooldown), so
+OpenCode runs normally with Hindsight down or unset.
+
+```bash
+bun install                                    # adds @opencode/plugin 2.4.2
+bunx tsc --noEmit -p tsconfig.json             # gate-guard.ts + hindsight/index.ts compile
+bun test ./tests/plugins/gate_guard.test.ts    # 4 pass / 17 assertions
+```
+
+Plugin configuration (env, read at plugin setup):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `HINDSIGHT_URL` | `http://127.0.0.1:8888` | Base URL of `hindsight-api`; derived from `HINDSIGHT_MCP_URL` when unset |
+| `HINDSIGHT_BANK_ID` | `sci-pipeline` | Memory bank used for recall/retain |
+| `HINDSIGHT_API_KEY` | *(none)* | Bearer token when the server requires auth |
+| `HINDSIGHT_CONTEXT_RECALL` | `true` | `false` disables system-prompt injection |
+| `HINDSIGHT_AUTO_RETAIN` | `true` | `false` disables idle-time retention |
+| `HINDSIGHT_TIMEOUT_MS` | `8000` | Per-request timeout (retain allows ≥30 s, fact extraction is LLM-backed) |
+
+REST endpoints used (Hindsight 1.3): `POST /v1/default/banks/{bank}/memories`
+(retain) and `POST /v1/default/banks/{bank}/memories/recall` (recall).
+
+`@opencode/plugin` is **pinned**: the package changed its plugin API shape twice
+(2.0–2.3 = Effect-style `define({ effect })`, 2.4.x = promise-style
+`define({ setup })`), so an unpinned `latest` would break this plugin on the next
+release. Upgrade deliberately and re-run `bunx tsc --noEmit`.
+
 New environment variables only reach the OpenCode background **service** after a
 restart (`opencode service restart`). Restarting from inside an agent session
 kills that session — stage the exports in a detached script instead:
