@@ -131,15 +131,65 @@ def llm_synthesizer(question: str, constraints: list[str]) -> dict:
     return parsed
 
 
+def memorize_available() -> bool:
+    """True when a Memorilla compression service is configured (issue #49)."""
+    from .memorilla import MemorillaClient
+
+    return MemorillaClient.from_env().configured
+
+
+def memorilla_synthesizer(question: str, constraints: list[str]) -> dict:
+    """Structured synthesis via the Memorilla compression service (issue #49).
+
+    Same payload contract as :func:`llm_synthesizer`, so the two are
+    interchangeable in the research graph. Fail-closed: an unconfigured service
+    or an unreachable/invalid response raises instead of returning a degraded
+    brief (AGENTS.md rule 5).
+    """
+    from .memorilla import MemorillaClient, MemorillaUnavailable
+
+    client = MemorillaClient.from_env()
+    if not client.configured:
+        raise ResearchConfigurationError(
+            "Memorilla synthesis requires MEMORILLA_URL to point at the compression service."
+        )
+    try:
+        result = client.compress(
+            query=question,
+            documents=constraints,
+            system_prompt=_LLM_SYSTEM_PROMPT,
+        )
+    except MemorillaUnavailable as exc:
+        raise SynthesisError(f"Memorilla synthesis failed: {exc}") from exc
+    try:
+        parsed = json.loads(result.text)
+    except json.JSONDecodeError as exc:
+        raise SynthesisError(f"Memorilla synthesis content is not valid JSON: {result.text[:200]}") from exc
+    if not isinstance(parsed, dict):
+        raise SynthesisError("Memorilla synthesis content is not a JSON object")
+    return parsed
+
+
+def default_synthesizer() -> Synthesizer:
+    """Pick the synthesizer: Memorilla when configured, else the LLM endpoint."""
+    return memorilla_synthesizer if memorize_available() else llm_synthesizer
+
+
 def synthesize_literature(
-    state: ResearchState, synthesizer: Synthesizer = llm_synthesizer
+    state: ResearchState, synthesizer: Synthesizer | None = None
 ) -> ResearchState:
-    """Synthesize retrieved literature sources into a candidate ResearchBrief."""
+    """Synthesize retrieved literature sources into a candidate ResearchBrief.
+
+    ``synthesizer=None`` selects the default (Memorilla when configured, else
+    the LLM endpoint); an explicit synthesizer is used verbatim, which is how
+    the tests inject fixtures.
+    """
     question = state["research_question"]
     brief_id = state.get("brief_id", "brief-001")
     constraints = state.get("hindsight_constraints", [])
+    chosen = synthesizer if synthesizer is not None else default_synthesizer()
 
-    payload = synthesizer(question, constraints)
+    payload = chosen(question, constraints)
     candidate = {
         "brief_id": brief_id,
         "research_question": question,
@@ -199,7 +249,15 @@ def persist_brief(state: ResearchState) -> ResearchState:
     return state
 
 
-def build_research_graph(synthesizer: Synthesizer = llm_synthesizer):
+def build_research_graph(synthesizer: Synthesizer | None = None):
+    """Compile the research graph.
+
+    ``synthesizer=None`` (the default) selects the configured backend —
+    Memorilla when ``MEMORILLA_URL`` is set, else the LLM endpoint. Passing a
+    synthesizer explicitly overrides the selection (used by tests).
+    """
+    if synthesizer is None:
+        synthesizer = default_synthesizer()
     graph = StateGraph(ResearchState)
     graph.add_node("recall_memory", recall_hindsight_constraints)
     graph.add_node("synthesize", lambda state: synthesize_literature(state, synthesizer))

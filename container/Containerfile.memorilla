@@ -1,0 +1,52 @@
+# Memorilla compression service — CPU build (issue #49).
+#
+# CPU by design (2026-11-29, per the homelab operator): the reference GPU is an
+# RTX 4070 SUPER (12 GB) and cannot hold Qwen3-8B bf16 + the encoder, so the
+# model runs on CPU (host: 32 cores / 61 GB RAM). The upstream vLLM decode path
+# is CUDA-only, so this image installs upstream WITHOUT vllm and the service uses
+# its CPU adapter (cpu_backend.py): upstream MemoryModule + MemoryLLM
+# (transformers, SDPA) for decoding, plus a CPU encoder of our own.
+# Build is CPU-safe and bakes in no model weights (~25 GB downloads on first run
+# into the memorilla-models volume).
+FROM docker.io/python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    MEMORILLA_HOME=/opt/memorilla \
+    MEMORILLA_PORT=8899 \
+    OMP_NUM_THREADS=8 \
+    TOKENIZERS_PARALLELISM=false
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# 1) service sources first (cached across app.py edits)
+COPY container/memorilla-service/ /build/
+
+# 2) CPU torch first (the CPU index keeps the image small and CUDA-free)
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+        "torch==2.7.0" \
+    && pip install --no-cache-dir \
+        "transformers==4.53.3" \
+        "safetensors>=0.5.3" \
+        "huggingface_hub>=0.36.0,<1.0" \
+        "numpy>=1.26,<2" \
+        "nltk>=3.9.2" \
+        "pyyaml>=6.0" \
+        "filelock>=3.12" \
+        "tqdm>=4.66" \
+        -r /build/requirements.txt
+
+# 3) upstream Memorilla from source WITHOUT its CUDA-era deps (vllm/lightning/datasets)
+RUN git clone --depth 1 https://github.com/snap-stanford/memorilla.git "$MEMORILLA_HOME" \
+    && cp -r "$MEMORILLA_HOME"/*.py "$MEMORILLA_HOME"/ 2>/dev/null || true \
+    && pip install --no-cache-dir --no-deps -e "$MEMORILLA_HOME" \
+    && python -c "import memorilla, memorilla.llm, memorilla.memory; print('memorilla import ok (no vllm needed)')"
+
+COPY container/memorilla-service/app.py container/memorilla-service/cpu_backend.py "$MEMORILLA_HOME/service/"
+
+EXPOSE 8899
+# Fail-closed: the app starts even if the model cannot load; /health says why.
+CMD ["python", "/opt/memorilla/service/app.py"]
