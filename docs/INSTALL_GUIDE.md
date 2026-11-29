@@ -97,12 +97,21 @@ podman pod rm -f sci-agent-sandbox
 
 Kubernetes needs no relabel step (fsGroup/MCS handles it): `kubectl apply -f container/sandbox-pod.yaml`.
 
-## 6. Memory service (Hindsight) — verified on rootless Podman (2026-11-28)
+## 6. Memory service (Hindsight) — rootless Podman + external Postgres (verified 2026-11-29)
 
 Hindsight needs an LLM for memory extraction. On the reference machine the
 service runs in a rootless Podman **pod** with a local Ollama backend — no
 hosted-LLM key and no Kubernetes cluster. (The `latest` image otherwise
 requires `HINDSIGHT_API_LLM_API_KEY` at startup and exits without it.)
+
+> **The memory store is an external, shared PostgreSQL server, not the embedded
+> one** (issue #47, verified 2026-11-29). Hindsight's embedded pg0 store writes to
+> `/home/hindsight/.pg0` **inside the container's writable layer**, so *any*
+> container/pod recreate (`podman pod rm`, image update, Quadlet edit +
+> `daemon-reload`, `--network` change) destroys every memory. `pgdata` on the
+> shared Postgres is the durable store; see §6c for persistence, backups and the
+> verification commands. The old `hindsight-data` volume is **not** the database
+> — it is the document/file path.
 
 #### GPU support (verified 2026-11-28: RTX 4070 SUPER, qwen3:4b at 100% GPU)
 
@@ -137,7 +146,8 @@ the flags — CPU inference works as-is.
 #### Auto-start on login (Quadlet — verified 2026-11-28)
 
 The pod is managed by systemd **user** units, so it survives reboots and restarts
-failed containers. Three files in `~/.config/containers/systemd/`:
+failed containers. Four files in `~/.config/containers/systemd/` (the Postgres
+unit is standalone — it is shared with future services such as `memorilla`):
 
 ```ini
 # hindsight-pod.pod
@@ -172,12 +182,42 @@ ContainerName=hindsight-server
 Pod=hindsight-pod.pod
 Image=ghcr.io/vectorize-io/hindsight:latest
 Volume=hindsight-data:/var/lib/hindsight
+# Memory DB: shared external Postgres (issue #47). The URL carries the password,
+# so it is a Podman secret mounted as an env var — never written to a unit file.
+Secret=hindsight_db_url,type=env,target=HINDSIGHT_API_DATABASE_URL
+# Embedding/rerank model cache (also in the container layer otherwise).
+Volume=hindsight-models:/home/hindsight/.cache/huggingface
 Environment=HINDSIGHT_BANK_ID=sci-pipeline
 Environment=HINDSIGHT_DATA_DIR=/var/lib/hindsight
 Environment=HINDSIGHT_API_LLM_PROVIDER=ollama
 Environment=HINDSIGHT_API_LLM_MODEL=qwen3:4b
 Environment=HINDSIGHT_API_LLM_BASE_URL=http://localhost:11434
 Secret=hindsight_api_key,type=env,target=HINDSIGHT_API_KEY
+[Service]
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+
+# postgres.container — standalone (not in hindsight-pod): shared memory DB
+[Unit]
+Description=Shared PostgreSQL 18 + pgvector (Hindsight memory store; future services)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=postgres
+Image=docker.io/pgvector/pgvector:pg18
+Network=web_net
+PublishPort=127.0.0.1:5432:5432
+# PG18+ images: mount at /var/lib/postgresql so data lands in <version>/docker
+Volume=pgdata:/var/lib/postgresql
+# POSTGRES_PASSWORD only applies on first init of a fresh volume
+Secret=pg_postgres_password,type=env,target=POSTGRES_PASSWORD
+HealthCmd=pg_isready -U postgres -d hindsight
+HealthInterval=30s
+HealthRetries=5
+HealthStartPeriod=30s
 [Service]
 Restart=on-failure
 RestartSec=5
@@ -209,7 +249,25 @@ Quadlet gotchas hit live:
 # secret + volumes (the key value is piped, never displayed)
 grep -oP '(?<=HINDSIGHT_API_KEY=")[^"]+' ~/.bash_profile | podman secret create hindsight_api_key -
 podman volume create ollama-data
-podman volume create hindsight-data
+podman volume create hindsight-data        # document/file storage, NOT the memory DB
+podman volume create pgdata                # THE memory DB (external Postgres)
+podman volume create hindsight-models      # embedding/rerank model cache
+
+# shared Postgres first (issue #47): memory DB for Hindsight and future services
+PW=$(openssl rand -hex 24)
+printf '%s' "$PW" | podman secret create pg_postgres_password -
+printf 'postgresql://hindsight:%s@postgres:5432/hindsight' "$PW" | podman secret create hindsight_db_url -
+podman run -d --name postgres --network web_net -p 127.0.0.1:5432:5432 \
+  -v pgdata:/var/lib/postgresql \
+  --secret pg_postgres_password,type=env,target=POSTGRES_PASSWORD \
+  docker.io/pgvector/pgvector:pg18
+# wait until healthy, then create the Hindsight role/db and pre-create extensions
+podman exec -e PGPASSWORD="$PW" postgres psql -U postgres -d postgres -v pw="$PW" -q <<'SQL'
+create role hindsight with login password :'pw';
+alter database hindsight owner to hindsight;
+SQL
+podman exec -e PGPASSWORD="$PW" postgres psql -U postgres -d hindsight -q \
+  -c 'create extension if not exists vector;' -c 'create extension if not exists pg_trgm;'
 
 # the pod: API+MCP on 127.0.0.1:30888, web UI on 127.0.0.1:9999
 # --network web_net is REQUIRED for the proxy routes (§11): pod DNS name
@@ -223,14 +281,22 @@ podman exec ollama ollama pull qwen3:4b                            # 2.5 GB, one
 
 podman run -d --pod hindsight-pod --name hindsight-server \
   -v hindsight-data:/var/lib/hindsight \
+  -v hindsight-models:/home/hindsight/.cache/huggingface \
   -e HINDSIGHT_BANK_ID=sci-pipeline \
   -e HINDSIGHT_DATA_DIR=/var/lib/hindsight \
   -e HINDSIGHT_API_LLM_PROVIDER=ollama \
   -e HINDSIGHT_API_LLM_MODEL=qwen3:4b \
   -e HINDSIGHT_API_LLM_BASE_URL=http://localhost:11434 \
+  --secret hindsight_db_url,type=env,target=HINDSIGHT_API_DATABASE_URL \
   --secret hindsight_api_key,type=env,target=HINDSIGHT_API_KEY \
   ghcr.io/vectorize-io/hindsight:latest
 ```
+
+Copying an existing model cache into `hindsight-models` must leave it owned by
+the container user, or the app exits with an opaque `PermissionError` while
+downloading `hs-rerank-1`: seed it with
+`podman run --rm -v hindsight-models:/dest <any-image> sh -c 'tar -C /src -xf cache.tar -C /dest && chown -R 1000:1000 /dest'`
+(or let the fresh volume re-download once).
 
 Same-pod containers share `localhost`, which is why the LLM base URL is
 `http://localhost:11434`. To use a hosted provider instead, run Ollama out of
@@ -260,6 +326,7 @@ kubectl -n sci-pipeline port-forward svc/hindsight-service 30888:8888   # Cluste
 | `HINDSIGHT_URL` | base URL for `src/pipeline/hindsight.py` | `http://127.0.0.1:30888` (in-cluster: `http://hindsight-service.sci-pipeline:8888`) |
 | `HINDSIGHT_MCP_URL` | OpenCode MCP endpoint — **per bank** (`/mcp/{bank_id}/`) | `http://127.0.0.1:30888/mcp/sci-pipeline/` |
 | `HINDSIGHT_API_KEY` | bearer token (not enforced by `latest`; loopback-only binding mitigates) | — (Podman/K8s secret key `hindsight_api_key`) |
+| `HINDSIGHT_API_DATABASE_URL` | memory DB connection (`postgresql://hindsight:<pw>@postgres:5432/hindsight`) | unset → embedded pg0 **in the container layer (not durable)**; always set it |
 | `HINDSIGHT_BANK_ID` | memory bank | `sci-pipeline` |
 
 > The MCP URL **must** include the bank segment — `/mcp` without `{bank_id}` is
@@ -271,18 +338,99 @@ Secrets (canonical names; never commit them):
 printf '%s' "$(gh auth token)" | podman secret create github_token -
 printf '%s' "$HINDSIGHT_API_KEY" | podman secret create hindsight_api_key -
 printf '%s' "$LLM_API_KEY"        | podman secret create llm_api_key -   # hosted-LLM path only
+# external Postgres (issue #47): the superuser password and the full DB URL,
+# which contains the password — both are secrets, never unit files or the repo
+printf '%s' "$PG_PASSWORD"                          | podman secret create pg_postgres_password -
+printf 'postgresql://hindsight:%s@postgres:5432/hindsight' "$PG_PASSWORD" | podman secret create hindsight_db_url -
+```
 
 kubectl -n sci-pipeline create secret generic sci-pipeline-secrets \
   --from-literal=HINDSIGHT_API_KEY="$HINDSIGHT_API_KEY" \
   --from-literal=GITHUB_TOKEN="$(gh auth token)" \
-  --from-literal=LLM_API_KEY="$LLM_API_KEY"
+  --from-literal=LLM_API_KEY="$LLM_API_KEY" \
+  --from-literal=HINDSIGHT_DATABASE_URL="postgresql://hindsight:<pw>@hindsight-postgres:5432/hindsight"
 ```
 
-> Verified live (2026-11-28): the **MCP** endpoint passed a retain → recall
-> round-trip (extraction by `qwen3:4b`, re-scored retrieval via the MCP tools).
-> The **REST** paths (`ENDPOINT_PATHS` in `src/pipeline/hindsight.py`) remain the
-> working assumption — run the same record + recall of one `negative_constraint`
-> through the Python client before relying on memory in the pipeline.
+K8s equivalent — `k8s/hindsight.yaml` now deploys the Postgres service too and
+mounts the `HINDSIGHT_DATABASE_URL` key into `HINDSIGHT_API_DATABASE_URL`
+(keys: `HINDSIGHT_API_KEY`, `GITHUB_TOKEN`, `LLM_API_KEY`, `HINDSIGHT_DATABASE_URL`).
+
+> Verified live: the **MCP** endpoint passed a retain → recall round-trip
+> (extraction by `qwen3:4b`, re-scored retrieval via the MCP tools) on
+> 2026-11-28. The **REST** paths in `src/pipeline/hindsight.py`
+> (`ENDPOINT_PATHS`) were checked against a live v1.3.0 deployment on
+> 2026-11-29 and **do not work** — `/v1/banks/{bank_id}/memories` returns 404.
+> The real API is:
+>
+> | Use | Path |
+> |---|---|
+> | retain | `POST /v1/default/banks/{bank_id}/memories` — body `{"items":[{"content":…,"tags":[…],"metadata":{…}}],"async":false}` |
+> | recall | `POST /v1/default/banks/{bank_id}/memories/recall` — body `{"query":…,"tags":[…],"tags_match":"all"}` |
+> | list | `GET /v1/default/banks/{bank_id}/memories/list` |
+>
+> Machine-readable surface: `GET /openapi.json` (FastAPI). Until
+> `src/pipeline/hindsight.py` is corrected (issue #18), the pipeline's
+> negative-constraint sink falls back to `reports/*.jsonl`.
+
+### 6c. Persistence, migration and backups (verified 2026-11-29)
+
+**What lives where** (this was the #47 bug — do not re-introduce it):
+
+| Data | Location | Durable across a container recreate? |
+|---|---|---|
+| Memories, observations, entities, links, pages, mental models | external Postgres `postgres` container, volume `pgdata` (`/var/lib/postgresql/18/docker`) | **Yes** (named volume) |
+| Embedding/rerank models | `hindsight-models` volume (`/home/hindsight/.cache/huggingface`) | **Yes** |
+| Ingested documents / files | `hindsight-data` volume (`/var/lib/hindsight`, `HINDSIGHT_DATA_DIR`) | **Yes** — but currently empty (`file_storage` 0 rows) |
+| Anything else in the hindsight-server container | container writable layer | **No** |
+
+Verify it yourself — this probe was used live (write a file, real recreate, check):
+
+```bash
+podman exec hindsight-server sh -c 'echo probe > /var/lib/hindsight/persistence-probe.txt'
+systemctl --user stop hindsight-server.service && podman rm -f hindsight-server
+systemctl --user start hindsight-server.service
+podman exec hindsight-server cat /var/lib/hindsight/persistence-probe.txt   # must still exist
+podman exec hindsight-server sh -c 'pgrep -af "pg0.*postgres" || echo "no embedded pg0 process"'
+```
+
+**Backups** — `scripts/hindsight/backup.sh` (systemd user timer
+`hindsight-backup.timer`, daily 03:30, keeps 3 generations):
+
+```bash
+systemctl --user start hindsight-backup.service        # proof run
+journalctl --user -u hindsight-backup.service -n 12    # start/done lines, elapsed
+ls ~/backups/hindsight                                 # <UTC timestamp>/ per run
+```
+
+Each run writes `<bank>-export.zip` (app-level, portable, embeddings re-derived
+on import) and `db-backup.zip` (logical dump — the crash-consistent artifact),
+plus a pre-flight snapshot and `SHA256SUMS`; both zips are integrity-checked
+inside the run. The script is bounded end-to-end (`HINDSIGHT_BACKUP_DEADLINE`,
+per-call `timeout`, `curl --max-time`, capped poll loops, `flock`) so it cannot
+hang the timer.
+
+**Restore** (run inside the container; the archive must not collide with an
+existing bank id — import restores a whole bank, it does not merge):
+
+```bash
+podman cp ~/backups/hindsight/<TS>/sci-pipeline-export.zip hindsight-server:/home/hindsight/
+podman exec hindsight-server sh -c 'cd /app && ./api/.venv/bin/python -m hindsight_api.admin.cli \
+  import-bank -a /home/hindsight/sci-pipeline-export.zip --include-history'
+# full-database fallback (WARNING: deletes existing data in the target schema):
+podman exec hindsight-server sh -c 'cd /app && ./api/.venv/bin/python -m hindsight_api.admin.cli \
+  restore /home/hindsight/db-backup.zip --yes'
+```
+
+Other admin commands: `run-db-migration`, `repair-bank`, `rename-bank`,
+`reembed`, `export-bank`, `worker-status` — see
+`python -m hindsight_api.admin.cli --help` in the container.
+
+**Always rehearse a restore before you rely on it**: import into a throwaway
+bank with `import-bank --target-bank <scratch-id>`, compare `fact_count` and the
+tag list against the pre-flight snapshot, then delete the scratch bank
+(`curl -X DELETE .../v1/default/banks/<id>`). Derived structures (links,
+observations) are rebuilt on import, so compare `fact_count` and tags — exact
+byte-equality of vectors is not preserved.
 
 ## 7. OpenCode, plugins and MCP
 

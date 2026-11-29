@@ -65,8 +65,9 @@ K8s secret `sci-pipeline-secrets` in namespace `sci-pipeline` with keys `HINDSIG
 - `kubectl -n sci-pipeline get svc hindsight-service -o jsonpath='{.spec.ports[0].port}'` → `8888`.
 - `kubectl -n sci-pipeline exec deploy/hindsight-server -- sh -c 'command -v curl >/dev/null && curl -fsS -o /dev/null -w "%{http_code}" http://127.0.0.1:8888/ || echo NO_CURL'` → HTTP status **< 500** (record the exact code) **[LAB]** — endpoint path per Hindsight docs.
 - `kubectl -n sci-pipeline get pods -l app=hindsight-server -o jsonpath='{.items[0].status.phase}'` → `Running`.
+- `kubectl -n sci-pipeline exec deploy/hindsight-server -- sh -c 'pgrep -af "pg0.*postgres" || echo none'` → `none` **[LAB]** — the memory DB is the external `hindsight-postgres` service, not the embedded pg0 store in the container layer (issue #47).
 **Depends on:** INFRA-3.
-**Fixes:** endpoint/naming drift found in #18.
+**Fixes:** endpoint/naming drift found in #18; persistence moved to external Postgres in #47.
 
 ### A5. Build the sandbox image — *INFRA-5*
 **Acceptance criteria**

@@ -3,6 +3,102 @@ kind: Namespace
 metadata:
   name: sci-pipeline
 ---
+# Shared memory DB (issue #47). Hindsight's embedded pg0 store writes into the
+# container layer and is lost on any pod recreate, so the memory database lives
+# here, in a PVC. Standalone deployment: future services (e.g. memorilla) attach
+# their own database to this same server.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hindsight-postgres-data
+  namespace: sci-pipeline
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hindsight-postgres
+  namespace: sci-pipeline
+  labels:
+    app: hindsight-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hindsight-postgres
+  template:
+    metadata:
+      labels:
+        app: hindsight-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/pgvector/pgvector:pg18
+          ports:
+            - containerPort: 5432
+              name: postgres
+          env:
+            # Applies only on first init of the PVC; afterwards the on-disk
+            # superuser password wins (rotate with ALTER ROLE inside the pod).
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sci-pipeline-secrets
+                  key: POSTGRES_PASSWORD
+                  optional: true
+            - name: POSTGRES_DB
+              value: hindsight
+          volumeMounts:
+            # PG18+ images: mount at /var/lib/postgresql (not .../data)
+            - name: data
+              mountPath: /var/lib/postgresql
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "hindsight"]
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: hindsight-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hindsight-postgres
+  namespace: sci-pipeline
+spec:
+  selector:
+    app: hindsight-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+  type: ClusterIP
+---
+# First-time setup (run once, after the postgres service is Ready):
+#   kubectl -n sci-pipeline exec deploy/hindsight-postgres -- \
+#     psql -U postgres -d postgres -c "create role hindsight login password '<pw>'"
+#   kubectl -n sci-pipeline exec deploy/hindsight-postgres -- \
+#     psql -U postgres -d postgres -c "alter database hindsight owner to hindsight"
+#   kubectl -n sci-pipeline exec deploy/hindsight-postgres -- \
+#     psql -U postgres -d hindsight -c 'create extension if not exists vector' \
+#     -c 'create extension if not exists pg_trgm'
+# then store the full URL in the secret:
+#   kubectl -n sci-pipeline create secret generic sci-pipeline-secrets \
+#     --from-literal=HINDSIGHT_DATABASE_URL='postgresql://hindsight:<pw>@hindsight-postgres:5432/hindsight' ...
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -41,13 +137,21 @@ spec:
           env:
             - name: HINDSIGHT_BANK_ID
               value: "sci-pipeline"
+            # Memory DB: external shared Postgres. Unset = embedded pg0 in the
+            # container layer (not durable) — never leave it unset.
+            - name: HINDSIGHT_API_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: sci-pipeline-secrets
+                  key: HINDSIGHT_DATABASE_URL
+                  optional: true
             - name: HINDSIGHT_DATA_DIR
               value: "/var/lib/hindsight"
             - name: HINDSIGHT_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: sci-pipeline-secrets
-                  key: hindsight_api_key
+                  key: HINDSIGHT_API_KEY
                   optional: true
             - name: OPENAI_API_KEY
               valueFrom:
@@ -58,6 +162,9 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/hindsight
+            # Embedding/rerank model cache; emptyDir would re-download per pod
+            - name: models
+              mountPath: /home/hindsight/.cache/huggingface
           resources:
             requests:
               cpu: "500m"
@@ -69,6 +176,21 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: hindsight-data
+        - name: models
+          persistentVolumeClaim:
+            claimName: hindsight-models
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hindsight-models
+  namespace: sci-pipeline
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
 ---
 apiVersion: v1
 kind: Service
