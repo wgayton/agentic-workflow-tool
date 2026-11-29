@@ -1,10 +1,13 @@
 # Local Lab Installation Guide: Research & Scientific Coding Agentic Pipeline
 
-Deploy the pipeline on a single local machine (Linux / WSL2). Everything in
-**Part 1–5** was executed and verified on a Fedora 45 host (rootless Podman 6.2,
-Python 3.11 via `uv`); **Part 6–7** (Kubernetes + Hindsight, MCP live) is written
-from the manifests and is marked *unverified here* — there was no reachable
-cluster on that machine.
+Deploy the pipeline on a single local machine (Linux / WSL2). Parts **1–5** were
+executed and verified on a Fedora 45 host (rootless Podman 6.2, Python 3.11 via
+`uv`); **Parts 6–7** were live-verified on 2026-11-28: Hindsight runs on
+rootless Podman (a `podman pod` with a local Ollama LLM — no k3s/kind cluster
+needed; the kubectl path in §6 remains the Kubernetes alternative), the GitHub
+MCP uses GitHub's official remote server, and all four OpenCode MCP servers
+(`browse`, `github`, `hindsight`, `podman-proxy`) connect — see Part 11 for
+podman-proxy.
 
 > TL;DR: clone → `uv venv` + `pip install -e ".[dev]"` → build the sandbox image
 > → `scripts/gates/verify_task.sh <task_id>` (host) or
@@ -22,7 +25,7 @@ cluster on that machine.
 | Podman (rootless) | Phase 4 sandbox | `podman version` ≥ 6; `podman info --format '{{.Host.Security.Rootless}}'` → `true` |
 | `uv` | Python env management | `uv --version` |
 | Python 3.11 | runtime | `uv python find 3.11` |
-| `kubectl` (+ k3s/kind) | Hindsight memory service (optional) | `kubectl get nodes` |
+| `kubectl` (+ k3s/kind) | only for the Kubernetes Hindsight path (§6b) | `kubectl get nodes` |
 | `bun` (or Node 20 + npm) | gate-guard TypeScript checks | `bun --version` / `node --version` |
 
 ```bash
@@ -94,28 +97,180 @@ podman pod rm -f sci-agent-sandbox
 
 Kubernetes needs no relabel step (fsGroup/MCS handles it): `kubectl apply -f container/sandbox-pod.yaml`.
 
-## 6. Memory service (Hindsight) — *unverified here (no cluster reachable)*
+## 6. Memory service (Hindsight) — verified on rootless Podman (2026-11-28)
+
+Hindsight needs an LLM for memory extraction. On the reference machine the
+service runs in a rootless Podman **pod** with a local Ollama backend — no
+hosted-LLM key and no Kubernetes cluster. (The `latest` image otherwise
+requires `HINDSIGHT_API_LLM_API_KEY` at startup and exits without it.)
+
+#### GPU support (verified 2026-11-28: RTX 4070 SUPER, qwen3:4b at 100% GPU)
+
+Ollama runs CPU-only unless the container is given GPU devices. Detect and wire
+the GPU first; the `podman run` for `ollama` below then gets the extra flags.
+
+```bash
+# 1. detect hardware
+lspci | grep -iE 'vga|3d'                    # NVIDIA → CUDA path below; AMD → ROCm path
+nvidia-smi -L                                # must list the GPU (see §10 driver-mismatch gotcha)
+
+# 2. NVIDIA: generate the CDI spec (one-time; repeat after driver updates)
+mkdir -p ~/.cdi
+nvidia-ctk cdi generate --output="$HOME/.cdi/nvidia.yaml"
+
+# 3. start ollama with the CDI device (replaces the plain run in the next block):
+#    --device nvidia.com/gpu=all -e NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# 4. verify (after the container is up)
+podman exec ollama nvidia-smi -L                                        # GPU visible in-container
+podman exec ollama ollama run qwen3:4b "hi" > /dev/null 2>&1
+podman exec ollama ollama ps                                            # PROCESSOR column → GPU share
+```
+
+Fedora requirements (NVIDIA): the proprietary driver + `nvidia-container-toolkit`
+(provides `nvidia-ctk`, `dnf install nvidia-container-toolkit`). For rootless
+podman, if device access is denied: `sudo setsebool -P container_use_devices true`.
+An **AMD** GPU uses the `docker.io/ollama/ollama:rocm` image instead with
+`--device /dev/kfd --device /dev/dri` (no CDI spec needed). Without a GPU, omit
+the flags — CPU inference works as-is.
+
+#### Auto-start on login (Quadlet — verified 2026-11-28)
+
+The pod is managed by systemd **user** units, so it survives reboots and restarts
+failed containers. Three files in `~/.config/containers/systemd/`:
+
+```ini
+# hindsight-pod.pod
+[Unit]
+Description=Hindsight memory service pod (API+MCP 30888, UI 9999)
+[Pod]
+PodName=hindsight-pod
+# REQUIRED for the proxy routes (§11): pod DNS name must resolve from caddy
+Network=web_net
+PublishPort=127.0.0.1:30888:8888
+PublishPort=127.0.0.1:9999:9999
+[Install]
+WantedBy=default.target
+
+# ollama.container
+[Container]
+ContainerName=ollama
+Pod=hindsight-pod.pod
+Image=docker.io/ollama/ollama:latest
+Volume=ollama-data:/root/.ollama
+AddDevice=nvidia.com/gpu=all
+Environment=NVIDIA_DRIVER_CAPABILITIES=compute,utility
+[Service]
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+
+# hindsight-server.container
+[Container]
+ContainerName=hindsight-server
+Pod=hindsight-pod.pod
+Image=ghcr.io/vectorize-io/hindsight:latest
+Volume=hindsight-data:/var/lib/hindsight
+Environment=HINDSIGHT_BANK_ID=sci-pipeline
+Environment=HINDSIGHT_DATA_DIR=/var/lib/hindsight
+Environment=HINDSIGHT_API_LLM_PROVIDER=ollama
+Environment=HINDSIGHT_API_LLM_MODEL=qwen3:4b
+Environment=HINDSIGHT_API_LLM_BASE_URL=http://localhost:11434
+Secret=hindsight_api_key,type=env,target=HINDSIGHT_API_KEY
+[Service]
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user start ollama.service hindsight-server.service
+loginctl enable-linger "$USER"          # run the units at boot without a login session
+```
+
+Quadlet gotchas hit live:
+
+- **`Pod=` references the file, not the unit**: `Pod=hindsight-pod.pod`. Using the
+  generated unit name (`hindsight-pod-pod.service`) is rejected with
+  *"pod … is not Quadlet based"*.
+- **`systemctl --user enable` fails on generated units** (*"transient or
+  generated"*) — boot enablement comes from the `[Install]` sections (the
+  generator writes `default.target.wants` symlinks). Use `daemon-reload` +
+  `start`, matching the caddy quadlet gotcha in Part 11.
+- Migrating from manual `podman run` containers: `podman rm -f` them first, or
+  the quadlet start collides on container names.
+
+### 6a. Rootless Podman (verified path)
+
+```bash
+# secret + volumes (the key value is piped, never displayed)
+grep -oP '(?<=HINDSIGHT_API_KEY=")[^"]+' ~/.bash_profile | podman secret create hindsight_api_key -
+podman volume create ollama-data
+podman volume create hindsight-data
+
+# the pod: API+MCP on 127.0.0.1:30888, web UI on 127.0.0.1:9999
+# --network web_net is REQUIRED for the proxy routes (§11): pod DNS name
+# "hindsight-pod" must resolve from the caddy container; pasta-mode pods
+# (the default network) are unreachable from other containers.
+podman pod create --name hindsight-pod --network web_net -p 127.0.0.1:30888:8888 -p 127.0.0.1:9999:9999
+
+podman run -d --pod hindsight-pod --name ollama \
+  -v ollama-data:/root/.ollama docker.io/ollama/ollama:latest
+podman exec ollama ollama pull qwen3:4b                            # 2.5 GB, one-time
+
+podman run -d --pod hindsight-pod --name hindsight-server \
+  -v hindsight-data:/var/lib/hindsight \
+  -e HINDSIGHT_BANK_ID=sci-pipeline \
+  -e HINDSIGHT_DATA_DIR=/var/lib/hindsight \
+  -e HINDSIGHT_API_LLM_PROVIDER=ollama \
+  -e HINDSIGHT_API_LLM_MODEL=qwen3:4b \
+  -e HINDSIGHT_API_LLM_BASE_URL=http://localhost:11434 \
+  --secret hindsight_api_key,type=env,target=HINDSIGHT_API_KEY \
+  ghcr.io/vectorize-io/hindsight:latest
+```
+
+Same-pod containers share `localhost`, which is why the LLM base URL is
+`http://localhost:11434`. To use a hosted provider instead, run Ollama out of
+the pod and set `HINDSIGHT_API_LLM_PROVIDER` + `HINDSIGHT_API_LLM_API_KEY`
+(from a second podman secret) to your provider. `--secret ...,type=env,target=`
+is the Podman equivalent of the K8s `secretKeyRef`.
+
+Checks:
+
+```bash
+podman ps --format '{{.Names}} {{.Status}}' | grep -E 'hindsight|ollama'
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:30888/mcp/sci-pipeline/   # → 200
+```
+
+### 6b. Kubernetes (alternative)
 
 ```bash
 kubectl apply -f k8s/hindsight.yaml                       # namespace sci-pipeline, service hindsight-service:8888
 kubectl -n sci-pipeline rollout status deploy/hindsight-server
-kubectl -n sci-pipeline get svc hindsight-service -o jsonpath='{.spec.ports[0].port}'   # 8888
+kubectl -n sci-pipeline port-forward svc/hindsight-service 30888:8888   # ClusterIP → localhost
 ```
 
-Env contract used by the code (`src/pipeline/hindsight.py`) — one canonical set:
+### Env contract — one canonical set
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `HINDSIGHT_URL` | base URL | `http://127.0.0.1:8888` (in-cluster: `http://hindsight-service.sci-pipeline:8888`) |
-| `HINDSIGHT_API_KEY` | bearer token | — (Podman/K8s secret key `hindsight_api_key`) |
+| `HINDSIGHT_URL` | base URL for `src/pipeline/hindsight.py` | `http://127.0.0.1:30888` (in-cluster: `http://hindsight-service.sci-pipeline:8888`) |
+| `HINDSIGHT_MCP_URL` | OpenCode MCP endpoint — **per bank** (`/mcp/{bank_id}/`) | `http://127.0.0.1:30888/mcp/sci-pipeline/` |
+| `HINDSIGHT_API_KEY` | bearer token (not enforced by `latest`; loopback-only binding mitigates) | — (Podman/K8s secret key `hindsight_api_key`) |
 | `HINDSIGHT_BANK_ID` | memory bank | `sci-pipeline` |
+
+> The MCP URL **must** include the bank segment — `/mcp` without `{bank_id}` is
+> not a valid endpoint.
 
 Secrets (canonical names; never commit them):
 
 ```bash
 printf '%s' "$(gh auth token)" | podman secret create github_token -
 printf '%s' "$HINDSIGHT_API_KEY" | podman secret create hindsight_api_key -
-printf '%s' "$LLM_API_KEY"        | podman secret create llm_api_key -
+printf '%s' "$LLM_API_KEY"        | podman secret create llm_api_key -   # hosted-LLM path only
 
 kubectl -n sci-pipeline create secret generic sci-pipeline-secrets \
   --from-literal=HINDSIGHT_API_KEY="$HINDSIGHT_API_KEY" \
@@ -123,9 +278,11 @@ kubectl -n sci-pipeline create secret generic sci-pipeline-secrets \
   --from-literal=LLM_API_KEY="$LLM_API_KEY"
 ```
 
-> The client's REST paths (`ENDPOINT_PATHS` in `src/pipeline/hindsight.py`) are the
-> working assumption and **still need verification against your Hindsight build** —
-> record + recall one `negative_constraint` and confirm before relying on memory.
+> Verified live (2026-11-28): the **MCP** endpoint passed a retain → recall
+> round-trip (extraction by `qwen3:4b`, re-scored retrieval via the MCP tools).
+> The **REST** paths (`ENDPOINT_PATHS` in `src/pipeline/hindsight.py`) remain the
+> working assumption — run the same record + recall of one `negative_constraint`
+> through the Python client before relying on memory in the pipeline.
 
 ## 7. OpenCode, plugins and MCP
 
@@ -138,10 +295,51 @@ bunx tsc --noEmit -p tsconfig.json             # gate-guard compiles
 bun test ./tests/plugins/gate_guard.test.ts    # 4 pass / 17 assertions
 ```
 
-MCP endpoints come from env: `HINDSIGHT_MCP_URL` (e.g. `http://127.0.0.1:30888/mcp`
-if you expose Hindsight via NodePort), `HINDSIGHT_API_KEY`, `GITHUB_TOKEN`.
-A GitHub MCP server additionally needs Node/npm on the host (`npx -y
-@modelcontextprotocol/server-github`).
+MCP endpoints come from env: `HINDSIGHT_MCP_URL`, `HINDSIGHT_API_KEY`,
+`GH_TOKEN`. `opencode.json` uses the OpenCode **V2** shape: servers under
+`mcp.servers`, `{env:NAME}` substitution (the older `${env:}` form is *not*
+substituted), and `protocol: "legacy"` for classic stdio servers. All four
+servers verified connected 2026-11-28 (`opencode mcp list`).
+
+The GitHub MCP is **GitHub's official remote server** — no Node/npm/bunx and no
+local package needed:
+
+```jsonc
+"github": {
+  "type": "remote",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "oauth": false,                                   // header-auth remotes must disable OAuth
+  "headers": {
+    "Authorization": "Bearer {env:GH_TOKEN}",
+    "X-MCP-Toolsets": "default,projects,actions"    // default = context, repos, issues, pull_requests, users
+  }
+}
+```
+
+- Use a **classic** PAT (`repo` + `project` scopes are sufficient) — fine-grained
+  PATs cannot access Projects v2 boards owned by a user account (GitHub-documented
+  limitation).
+- The archived npm package `@modelcontextprotocol/server-github` is unmaintained
+  ("no security guarantees") — do not reintroduce it via `npx` or `bunx`.
+
+New environment variables only reach the OpenCode background **service** after a
+restart (`opencode service restart`). Restarting from inside an agent session
+kills that session — stage the exports in a detached script instead:
+
+```bash
+cat > /tmp/opencode/restart-svc.sh <<'EOF'
+#!/bin/bash
+export HINDSIGHT_MCP_URL="$(grep -oP '(?<=HINDSIGHT_MCP_URL=")[^"]+' ~/.bash_profile)"
+export HINDSIGHT_API_KEY="$(grep -oP '(?<=HINDSIGHT_API_KEY=")[^"]+' ~/.bash_profile)"
+exec opencode service restart
+EOF
+chmod +x /tmp/opencode/restart-svc.sh
+setsid nohup /tmp/opencode/restart-svc.sh >/dev/null 2>&1 < /dev/null &
+```
+
+Keep the canonical values in `~/.bash_profile` (login shells source it, so
+user-initiated restarts inherit them). Config *file* edits hot-reload MCP
+servers; an mtime-only `touch` does not.
 
 ## 8. Run the pipeline (lab mode, no LLM credentials needed)
 
@@ -166,6 +364,8 @@ podman info --format '{{.Host.Security.Rootless}}'                              
 bash scripts/gates/verify_task.sh task-01-solver && echo "gates: OK"                 # exit 0
 .venv/bin/python -m pytest tests/ -q                                                  # green
 ./scripts/sandbox/run_worktree_sandbox.sh task-01-solver ../worktrees/task-01-solver verify  # exit 0, offline
+opencode mcp list                                                                     # browse, github, hindsight, podman-proxy → connected
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:30888/mcp/sci-pipeline/     # 200 (Hindsight MCP)
 ```
 
 ## 10. Gotchas seen on a real machine
@@ -174,10 +374,126 @@ bash scripts/gates/verify_task.sh task-01-solver && echo "gates: OK"            
   hostPath volumes; the scripted path (`run_worktree_sandbox.sh`) mounts with `:Z`
   and needs nothing extra.
 - **`pyyaml`** must be in the sandbox image or `mypy src/` fails inside the container.
-- **No Node/npm** on the host: use `bun` for TypeScript checks (`bunx tsc`, `bun test`).
+- **Node 22 + npm now installed** (2026-11-28, `/usr/bin/node`) — `bun` remains
+  the TypeScript/MCP runtime (`bunx tsc`, `bun test`); the GitHub MCP needs
+  neither.
 - **Not a git repo / no `origin` / missing commit identity** → dispatch fails fast
   with `DispatchPreconditionError` (by design; set them up first).
 - **`DOCKER_HOST`** is preset to a `podman-machine` socket on some setups; the real
   rootless socket is `unix://$XDG_RUNTIME_DIR/podman/podman.sock`.
 - **Red-phase gate PRs** are intentionally red; see `docs/04_Deterministic_Gates_and_Test_Harness.md`
   §5 for the amendment procedure before touching `tests/gates/**` or `specs/**`.
+- **`{env:NAME}`, not `${env:NAME}`**: the V1 form is silently unsubstituted in
+  V2 config — remote URLs surface as `Invalid MCP server URL: $` and env values
+  pass through as literal strings. Symptom: a server shows "connected" but every
+  authenticated call fails.
+- **Concurrent config edits**: an unsaved editor buffer reverted a config
+  migration once (the MCP briefly served the archived package again). Reload
+  `opencode.json` in the editor before saving. Also note `opencode mcp list`
+  reports the *last attempt's* cached state — a failed server is not retried
+  until a config edit or reconnect triggers one.
+- **Hindsight `latest` requires an LLM** (`HINDSIGHT_API_LLM_API_KEY` at startup)
+  and serves MCP **per bank** at `/mcp/{bank_id}/` — a bank-less URL 404s. Its
+  API key is not enforced on `latest`; loopback-only binding (`127.0.0.1`) is
+  the current mitigation.
+- **Fine-grained PATs** cannot access Projects v2 boards owned by a user account
+  — use a classic PAT with `project` scope for the GitHub MCP.
+- **NVIDIA driver update ≠ loaded module**: after a `dnf` driver upgrade the
+  kernel keeps the old module until reload/reboot, and `nvidia-smi` fails with
+  `Driver/library version mismatch`. While mismatched, `nvidia-ctk cdi generate`
+  also fails (it needs NVML), so **GPU-in-container setup blocks on the host
+  fix**. With the GPU idle, reload in place: `sudo rmmod nvidia_drm
+  nvidia_modeset nvidia && sudo modprobe nvidia nvidia_uvm nvidia_modeset
+  nvidia_drm` (or reboot). Regenerate the CDI spec afterwards — the spec
+  references the versioned driver libraries and must be refreshed on every
+  driver update.
+
+## 11. Name-based reverse proxy for podman services (podman-proxy MCP) — *verified 2026-11-28*
+
+Name-based routing to rootless podman services:
+`https://<name>.home.arpa` → `/etc/hosts` (name resolution) → `127.0.0.1:443` →
+caddy (Host-header routing) → podman container. Managed through MCP tools
+(`proxy_add/update/remove/status`, `hosts_*`, `containers_list`; every mutator has
+`dry_run`, every change is journaled to `~/.local/state/sci-proxy/journal.jsonl`).
+Design + security model: [`mcp/podman-proxy/README.md`](../mcp/podman-proxy/README.md)
+(issue #45, PR #46).
+
+Correct install sequence (exactly what was executed and verified on this host):
+
+```bash
+# 0. prerequisites (verify before starting)
+podman info --format '{{.Host.Security.Rootless}}'   # → true
+sysctl net.ipv4.ip_unprivileged_port_start           # → ≤ 80, so rootless caddy binds 80/443 (no sysctl change needed here)
+bun --version                                        # MCP runtime; no Node/npm on this host
+ls ~/.config/containers/systemd/caddy.container      # pre-existing caddy quadlet is reused, not replaced
+
+# 1. phase 1 — user-level: sites/ layout + Caddyfile import + caddy image + quadlet start
+bash mcp/podman-proxy/scripts/install.sh
+
+# 2. phase 2 — one-time privileged step (prompts for password): hosts helper + sudoers drop-in
+bash mcp/podman-proxy/scripts/install.sh --sudo
+
+# 3. MCP registration — already in opencode.json (V2 mcp.servers, protocol "legacy"); opencode hot-reloads it
+opencode mcp list                                    # → podman-proxy: connected
+
+# 4. verification
+sudo -n /usr/local/lib/sci-proxy/hosts-helper list   # → managed hosts block (empty is fine)
+curl -sk --resolve demo.home.arpa:443:127.0.0.1 https://demo.home.arpa/   # caddy answers (TLS + routing live)
+```
+
+Adding a service (agent tool call, or its manual equivalent):
+
+```
+proxy_add  { hostname: "myapp", target: "myapp-container:8080" }
+# → sites/myapp.home.arpa.caddy (tls internal) + hosts entry + caddy validate/reload + curl probe
+# target forms: "container", "container:port", "host:publishedPort"; remove with proxy_remove
+```
+
+Gotchas that shaped the implementation — each was hit live and fixed:
+
+- **Quadlet units are systemd generators.** `systemctl --user enable caddy.service`
+  fails with *"transient or generated"*. Use `daemon-reload` + `start`; boot
+  enablement comes from the `[Install]` section inside the `.container` file.
+- **The caddy container must see `sites/`.** The original quadlet mounted only the
+  Caddyfile, so `import sites/*.caddy` matched nothing *inside the container* —
+  caddy logged `config is unchanged` on reload and never issued certificates while
+  validation kept passing. Fix (install.sh, idempotent): mount
+  `Volume=%h/containers/caddy/sites:/etc/caddy/sites:Z` and keep a comments-only
+  `sites/000-placeholder.caddy` so the glob always matches.
+- **Pasta networking (podman 6 default) changes upstream math.**
+  `NetworkSettings.Networks` is `null` for pasta containers; membership must be
+  read from `podman network inspect <net>` (`.Containers`). A default-network
+  (pasta) container is reachable only via its **published host port** through
+  `host.containers.internal` (`169.254.1.2`); container-DNS upstreams
+  (`app1-container:8080` style) require a **shared user-defined network** — the
+  MCP runs `podman network connect` automatically when needed.
+- **`systemctl disable` does not remove a quadlet container** — the generator
+  recreates it on next reload/boot. Full removal: stop, `podman rm`, move the
+  `.container` file aside, `daemon-reload` (done for `searxng` on 2026-11-28;
+  unit preserved as `searxng.container.removed`).
+- **Hand-rolled MCP stdio servers** (if you add more): register with
+  `protocol: "legacy"`, answer unknown requests with JSON-RPC `-32601` so
+  capability probes fail fast, and drain in-flight tool calls on stdin EOF before
+  exiting — otherwise piped sessions lose responses.
+
+Trusting the internal CA + proxying MCP URLs (optional, verified 2026-11-28):
+
+```bash
+# export caddy's internal root once, trust it system-wide (curl/OpenSSL/browsers)
+podman cp caddy:/data/caddy/pki/authorities/local/root.crt ~/containers/caddy/rootCA.crt
+sudo cp ~/containers/caddy/rootCA.crt /etc/pki/ca-trust/source/anchors/sci-proxy-root.crt
+sudo update-ca-trust
+# node/bun-based clients (MCP): append the CA without touching the system store
+export NODE_EXTRA_CA_CERTS="$HOME/containers/caddy/rootCA.crt"
+# then bank-scoped MCP URLs work through the proxy, e.g.
+export HINDSIGHT_MCP_URL="https://hindsight-api.home.arpa/mcp/sci-pipeline/"
+```
+
+Pod services behind the proxy: containers in a pod register DNS under the
+**pod's** name; a pasta-mode pod (default network) is unreachable from caddy —
+recreate it attached to a shared network (e.g. `--network web_net`, named
+volumes preserve state) and route `<pod>:<port>`.
+
+Uninstall: `bash mcp/podman-proxy/scripts/install.sh --uninstall` (removes the
+sudoers rule + helper; sites and hosts entries persist; caddy is left running as
+shared infrastructure).
