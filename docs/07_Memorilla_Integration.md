@@ -197,3 +197,27 @@ in a container on a suitable GPU; that is still a local decoder from this
 service's perspective, and the existing backend selection
 (`torch.cuda.is_available()` → upstream `MemoryVLLM`) picks it up with no code
 change. Until then the CPU build is the working path.
+
+## 8. Disabled on the lab (2026-11-29) — and how to re-enable
+
+The integration is complete and verified (§6), but the operator disabled the
+service for now, so nothing in this repository should assume it is running:
+
+- `systemctl --user disable --now memorilla.service` — the Quadlet file
+  `~/.config/containers/systemd/memorilla.container` is **kept** (re-enabling is
+  one command); no wants-symlink remains, so it does not start at login.
+- The `memorilla` entry is removed from `opencode.json` — no session may wait on
+  or error against a dead endpoint. Re-add it (see §4) and restart the OpenCode
+  service when turning the service back on.
+- `MEMORILLA_URL` is **not set** anywhere, so `research_node.default_synthesizer()`
+  keeps selecting the LLM path — the pipeline behaves exactly as before #49.
+- The `memorilla-models` volume (24 GB of weights) is **kept**, so a re-enable
+  needs no re-download.
+
+**Re-enable (when wanted):**
+
+```bash
+systemctl --user enable --now memorilla.service          # Quadlet, web_net, :8899/:8898
+curl -s http://127.0.0.1:8899/health                     # expect status: ok
+# re-add the "memorilla" remote server to opencode.json (see §4) and restart the service
+```

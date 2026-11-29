@@ -28,17 +28,6 @@
         "command": ["bun", "run", "mcp/podman-proxy/src/index.ts"],
         "cwd": ".",
         "protocol": "legacy"
-      },
-      "memorilla": {
-        "type": "remote",
-        "url": "{env:MEMORILLA_MCP_URL}",
-        "oauth": false,
-        "timeout": {
-          "startup": 120000
-        },
-        "headers": {
-          "Authorization": "Bearer {env:MEMORILLA_API_KEY}"
-        }
       }
     }
   }
