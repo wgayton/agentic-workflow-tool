@@ -1,8 +1,8 @@
 # AGENTS.md — Research & Scientific Coding Agentic Pipeline
 
 > **Read this before writing any code.** This is the canonical orientation for any agent (AI or
-> human) contributing to `agentic-workflow-tool`. It supersedes `AGENTS01.md` / `AGENTS02.md`,
-> which are kept for history only.
+> human) contributing to `agentic-workflow-tool`. It supersedes the legacy `AGENTS01.md` /
+> `AGENTS02.md` orientation docs, which were removed in the 2026-11-29 repo cleanup.
 
 ---
 
@@ -57,7 +57,6 @@ repository, fix this file in the same PR.
 agentic-workflow-tool/
 ├── AGENTS.md                       # THIS FILE — agent orientation, read first
 ├── README.md                       # project overview / quick start
-├── AGENTS01.md, AGENTS02.md        # legacy agent docs (superseded — do not edit)
 ├── docs/
 │   ├── Research & Scientific Coding Agentic Pipeline Architecture.md
 │   ├── 01_Implementation_Roadmap_and_WBS.md        # roadmap / WBS (GitHub-centric)

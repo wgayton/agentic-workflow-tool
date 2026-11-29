@@ -178,7 +178,7 @@ K8s secret `sci-pipeline-secrets` in namespace `sci-pipeline` with keys `HINDSIG
 **Acceptance criteria**
 - `opencode.json` registers the plugin (A6 checks) and phase constants are a single set:
   `git grep -nE '"?(GATE_AUTHORING|IMPLEMENTATION|VERIFY|gate_authoring|implement|verify)"?' -- src .opencode scripts/.github` →
-  all occurrences belong to the documented mapping table in `AGENTS02.md`/docs (no stray `Phase` values).
+  all occurrences belong to the documented mapping table in `AGENTS.md`/docs (no stray `Phase` values).
 - Unit tests (`tests/pipeline/test_gate_guard.py`, using the plugin compiled by `tsc` via `node`):
   - write to `tests/gates/x.py` in `IMPLEMENTATION` → rejected, message contains the path and phase;
   - write to `src/x.py` in `GATE_AUTHORING` → rejected;
@@ -346,8 +346,9 @@ Same acceptance criteria pattern as C2 for `task-core-solver` / `tests/gates/tes
 **Acceptance criteria**
 - `05_Pipeline_Task_Tracker.xlsx` reflects real status (Task 1.1 infra done; task-01-solver GREEN) —
   verified by reading the sheet programmatically (`gate Status` columns updated, Summary COUNTIF matches).
-- `AGENTS01.md`/`AGENTS02.md` reconciled: single source of truth, cross-linked; `docs/06` (this file)
-  linked from `README.md` and `docs/`.
+- Legacy agent docs (`AGENTS01.md`/`AGENTS02.md`) deleted 2026-11-29 in the repo cleanup;
+  `AGENTS.md` is the single source of truth, cross-linked; `docs/06` (this file) linked from
+  `README.md` and `docs/`.
 - `docs/INSTALL_GUIDE.md` updated with the exact INFRA-1..INFRA-10 commands and observed outputs.
 - All open board items reflect reality (Pipeline Phase / Gate Status match issue state).
 
