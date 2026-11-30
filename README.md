@@ -157,7 +157,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
   verify RED → implemented → verify GREEN → deliberately broken implementation classified
   `NUMERICAL_INVARIANT` → gate tampering detected. Deterministic `--plan-only` runs via
   `--brief-json`.
-- **Task decomposition (ORCH-1):** a research brief becomes an N-task DAG — one task per methodology
+- **Task decomposition:** a research brief becomes an N-task DAG — one task per methodology
   step, per dataset schema and per verified equation, plus an integration node — with research
   provenance on every task, disjoint file ownership, contracts scoped to what each task implements,
   and per-task (not whole-directory) gate verification. Role-specialised agents, concurrency and

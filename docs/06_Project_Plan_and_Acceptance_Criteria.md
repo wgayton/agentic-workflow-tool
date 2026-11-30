@@ -368,7 +368,7 @@ role-specialised agents (G2), concurrent dispatch with a merge order and a resum
 (G3), idempotent GitHub/Projects v2 management with human escalation (G4), and executable research
 tolerances in generated gates (G5).
 
-### G1. Research brief → N-task decomposition — *ORCH-1*
+### G1. Research brief → N-task decomposition
 
 **Acceptance criteria**
 
@@ -399,16 +399,16 @@ tolerances in generated gates (G5).
 
 ### G2–G5. Remaining orchestration slices
 
-**Deferred to a later phase (2026-11-29) — do not start without a decision to do so:**
-ORCH-2 (role-specialised agents), ORCH-3 (parallel dispatch) and the *automation* half of ORCH-4.
+**Deferred to a later phase (2026-11-29) — do not start without a decision to do so:** implementer
+and reviewer agent roles, parallel dispatch, and the automation half of GitHub Projects v2 sync.
 See `docs/08` §10 for the precise built-vs-deferred split of each.
 
-| ID | Slice | Primary gap closed | Status |
+| Slice | What it delivers | Gap it closes | Status |
 |---|---|---|---|
-| ORCH-2 | Role-specialised agents (planner / spec / gate-author / implementer / reviewer / diagnostician) with structured handoff artifacts under `specs/<task_id>/handoffs/` | no agent team; one generic prompt | **Deferred** |
-| ORCH-3 | Concurrent ready-set dispatch, explicit merge ordering, persistent run ledger (`reports/runs/<run_id>.json`) with resume | serial execution; no run state | **Deferred** |
-| ORCH-4 | Idempotent GitHub Issue + Projects v2 automation (GraphQL), label/field state machine, automatic `gate:needs-human` escalation after N attempts | duplicate issues; manual board sync | **Partly superseded by `docs/08` Phase D** — the projection adapter, `gh`-backed client and field management exist and are tested, but nothing invokes them at runtime (`POST /sweeps/github` is a placeholder). The **wiring/automation** is **Deferred**; the duplicate-issue and escalation halves remain open. |
-| ORCH-5 | Executable research tolerances: generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only | Open (not deferred) — cheap, self-contained, no dependency on ORCH-2/3/4 |
+| Implementer and reviewer agent roles | Role definitions, role-specialised prompts and structured handoff artifacts under `specs/<task_id>/handoffs/` | no agent team; one generic prompt | **Deferred** |
+| Parallel dispatch | Concurrent execution of the ready set, explicit merge ordering, persistent run ledger (`reports/runs/<run_id>.json`) with resume | serial execution; no run state | **Deferred** |
+| GitHub Projects v2 automation | Automated (event-driven) board projection, label/field state machine, automatic `gate:needs-human` escalation after N attempts | manual board sync; duplicate issues on re-run | **Partly superseded by `docs/08` Phase D** — the projection adapter, `gh`-backed client and field management exist and are tested, but nothing invokes them at runtime (`POST /sweeps/github` is a placeholder). The **wiring/automation** is **Deferred**; the duplicate-issue and escalation halves remain open. |
+| Executable research tolerances | Generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only | Open (not deferred) — cheap, self-contained, no dependency on the three deferred slices |
 
 ## Dependency graph (summary)
 

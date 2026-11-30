@@ -333,9 +333,9 @@ the fixture tests had already pinned its shape.
 Three capabilities of the original goal — *orchestrate a team of coding agents for coding projects* —
 are **deliberately deferred**, not forgotten. Each entry states what already exists so the next
 phase starts from the truth rather than rediscovering it. None of this is started without an explicit
-decision; the canonical backlog is `docs/06` Phase G (ORCH-2/ORCH-3/ORCH-4) plus this section.
+decision; the canonical backlog is `docs/06` Phase G (the three deferred slices) plus this section.
 
-### 10.1 Implement / reviewer agent roles — *ORCH-2*
+### 10.1 Implementer and reviewer agent roles
 
 | State | Detail |
 |---|---|
@@ -343,9 +343,9 @@ decision; the canonical backlog is `docs/06` Phase G (ORCH-2/ORCH-3/ORCH-4) plus
 | Already built | `agents.role` is a **free-text column** (`src/dispatch/models.py`) and `GET /tasks/ready?role=` filters on task labels; the plane can *record* who worked on what, in what role |
 | Missing | No role vocabulary (no `implementer` / `reviewer` constants anywhere in `src/`), no per-role prompt/harness, no reviewer gate, no handoff schema |
 | Consequence today | One generic `opencode run` prompt per task (`scripts/sandbox/run_worktree_sandbox.sh`); "the reviewer" is a human reading a PR |
-| Depends on | nothing hard — but lands most naturally after ORCH-3 (roles need something to schedule them) |
+| Depends on | nothing hard — but lands most naturally after parallel dispatch (roles need something to schedule them) |
 
-### 10.2 Parallel dispatch — *ORCH-3*
+### 10.2 Parallel dispatch
 
 | State | Detail |
 |---|---|
@@ -355,7 +355,7 @@ decision; the canonical backlog is `docs/06` Phase G (ORCH-2/ORCH-3/ORCH-4) plus
 | Consequence today | Tasks run one at a time; a mid-DAG crash loses the in-memory `completed` set (worktrees survive, state does not) |
 | Prerequisite | The plane wiring above, otherwise a concurrent dispatcher has nothing to schedule against |
 
-### 10.3 Projects v2 automation — *ORCH-4 (automation half)*
+### 10.3 GitHub Projects v2 automation
 
 | State | Detail |
 |---|---|
@@ -367,14 +367,14 @@ decision; the canonical backlog is `docs/06` Phase G (ORCH-2/ORCH-3/ORCH-4) plus
 
 ### 10.4 What this deferral does **not** touch
 
-- ORCH-5 (executable research tolerances) stays open and is *not* deferred — it is small and
+- Executable research tolerances stays open and is *not* deferred — it is small and
   self-contained. `docs/06` Phase G carries the current status of each slice.
 - The plane's core (Phases A–D) is complete and green; deferring orchestration does not mean
   deferring the intent/decomposition/dispatch substrate those phases delivered.
 
 ## 11. References
 
-- `docs/06_Project_Plan_and_Acceptance_Criteria.md` — Phase G (ORCH-1..5) and the deterministic
+- `docs/06_Project_Plan_and_Acceptance_Criteria.md` — Phase G (team orchestration) and the deterministic
   acceptance-criteria style used here.
 - `docs/02_Schemas_and_Contracts_Spec.md` §4 — the existing deterministic decomposition rules this
   feature set extends.
