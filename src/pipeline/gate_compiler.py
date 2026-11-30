@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field
@@ -26,7 +27,10 @@ class GateContract(BaseModel):
     title: str
     target_module: str
     test_file: str
-    numerical_tolerances: dict[str, dict[str, float | str]] = Field(default_factory=dict)
+    numerical_tolerances: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Tolerance entries; each may carry a nested 'invariant' object",
+    )
     dataframe_contracts: dict[str, dict[str, str]] = Field(default_factory=dict)
     required_symbols: list[str] = Field(default_factory=list)
     forbidden_imports: list[str] = Field(default_factory=lambda: sorted(FORBIDDEN_IMPORT_ROOTS))
@@ -98,12 +102,13 @@ def compile_task_artifacts(
     specs_root.mkdir(parents=True, exist_ok=True)
     gates_root.mkdir(parents=True, exist_ok=True)
 
-    tolerance_map: dict[str, dict[str, float | str]] = {
+    tolerance_map: dict[str, dict[str, Any]] = {
         eq.symbol: {
             "equation": eq.expression_plaintext,
             "rtol": eq.tolerance_rel,
             "atol": eq.tolerance_abs,
             "domain_constraints": "See spec.md",
+            "invariant": eq.invariant.model_dump() if eq.invariant else {},
         }
         for eq in brief.equations
     }

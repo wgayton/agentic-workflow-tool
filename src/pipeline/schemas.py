@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -14,6 +14,57 @@ class Citation(BaseModel):
     authors: list[str] = Field(default_factory=list)
     year: int | None = None
     excerpt: str = Field(..., description="Verified supporting claim or derivation quote")
+
+
+class NumericalInvariant(BaseModel):
+    """An *executable* form of a verified equation.
+
+    A plain-text ``expression_plaintext`` cannot be checked by a machine: nothing
+    knows what ``sum(y_next) == sum(y_prev)`` calls. Declaring the invariant in
+    this small typed vocabulary lets the gate author generate a real assertion
+    instead of a comment.
+
+    Every kind needs the same two facts -- which symbol to call and with which
+    literal arguments -- so the generated gate can execute it deterministically:
+
+    - ``approximates``           -- result equals ``expected`` within ``rtol``/``atol``
+    - ``conserves_total``        -- ``sum(result) == sum(args[0])`` (mass/energy conservation)
+    - ``conserves_row_totals``   -- every row of the returned table has the same total,
+                                    equal to ``sum(args[0])`` when given
+    - ``all_finite``             -- every returned value is finite
+    - ``all_non_negative``       -- every returned value is >= 0
+
+    ``args`` must be JSON literals (numbers, booleans, strings, nested lists) --
+    never code -- so the generated gate stays deterministic and side-effect free.
+    """
+
+    kind: Literal[
+        "approximates",
+        "conserves_total",
+        "conserves_row_totals",
+        "all_finite",
+        "all_non_negative",
+    ]
+    entry_point: str = Field(..., description="Symbol in the target module to call")
+    args: list[Any] = Field(default_factory=list, description="Literal positional arguments")
+    expected: Any = Field(default=None, description="Literal expected result (approximates only)")
+
+    @model_validator(mode="after")
+    def validate_invariant(self) -> NumericalInvariant:
+        import ast
+
+        if not self.entry_point.isidentifier():
+            raise ValueError(f"entry_point must be a Python identifier, got {self.entry_point!r}")
+        for value in [*self.args, self.expected]:
+            try:
+                ast.literal_eval(repr(value))
+            except (ValueError, SyntaxError) as exc:
+                raise ValueError(
+                    f"invariant values must be JSON literals (no code, no objects): {value!r}"
+                ) from exc
+        if self.kind == "approximates" and self.expected is None:
+            raise ValueError("kind='approximates' requires an 'expected' literal")
+        return self
 
 
 class VerifiedEquation(BaseModel):
@@ -27,6 +78,14 @@ class VerifiedEquation(BaseModel):
     tolerance_abs: float = Field(default=1e-6, gt=0.0)
     tolerance_rel: float = Field(default=1e-5, gt=0.0)
     citation_id: str
+    invariant: NumericalInvariant | None = Field(
+        default=None,
+        description=(
+            "Optional executable form of this equation. When present the generated gate "
+            "asserts it for real; when absent the tolerance is only documented (a known "
+            "limit -- see docs/06 Phase G)."
+        ),
+    )
 
 
 class DatasetSchemaSpec(BaseModel):

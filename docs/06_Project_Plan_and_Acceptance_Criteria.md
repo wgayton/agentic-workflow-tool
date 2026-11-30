@@ -439,7 +439,44 @@ implemented the same day (see G2 below); see `docs/08` §10 for the built-vs-def
 |---|---|---|---|
 | Parallel dispatch | Concurrent execution of the ready set, explicit merge ordering, persistent run ledger (`reports/runs/<run_id>.json`) with resume | serial execution; no run state | **Deferred** |
 | GitHub Projects v2 automation | Automated (event-driven) board projection, label/field state machine, automatic `gate:needs-human` escalation after N attempts | manual board sync; duplicate issues on re-run | **Partly superseded by `docs/08` Phase D** — the projection adapter, `gh`-backed client and field management exist and are tested, but nothing invokes them at runtime (`POST /sweeps/github` is a placeholder). The **wiring/automation** is **Deferred**; the duplicate-issue and escalation halves remain open. |
-| Executable research tolerances | Generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only | Open (not deferred) — cheap, self-contained, no dependency on the two deferred slices |
+| Executable research tolerances | Generated gates assert the tolerances from `numerical_tolerances` as real assertions | generated gates were structural only | **Implemented 2026-11-29** — see G5 |
+
+#### G5. Executable research tolerances — implemented 2026-11-29
+
+A tolerance used to reach the generated gate as a *comment* (`assert hasattr(module, "__doc__")`),
+so nothing checked the physics. `schemas.NumericalInvariant` now lets an equation declare its
+tolerance in a small typed vocabulary, and `gate_authoring` renders a real assertion for each kind:
+`approximates` (result ≈ expected within `rtol`/`atol`), `conserves_total` (`sum(result) ==
+sum(args[0])`), `conserves_row_totals` (every returned row has the same total), `all_finite`,
+`all_non_negative`. Each declares an `entry_point` symbol and literal `args` — arguments are JSON
+literals only, never code.
+
+**Acceptance criteria**
+
+- Every kind generates a compiling `test_invariant_<SYMBOL>_<kind>` in the gate module:
+  `test_generated_module_is_valid_python_for_every_kind`.
+- The generated suite is **RED for the right reason** before implementation (`Red-phase gate failure`),
+  **GREEN** against a correct implementation, and **RED again** against a wrong one — so it is neither
+  vacuous nor self-defeating: `test_generated_suite_is_red_before_implementation`,
+  `test_generated_suite_is_green_with_a_correct_implementation`,
+  `test_generated_suite_is_red_against_a_wrong_implementation`,
+  `test_approximates_passes_with_the_expected_value`.
+- A declared invariant with no generated test is rejected as unmapped:
+  `test_verify_mapping_flags_a_missing_invariant_test`.
+- The invariant survives the whole trip brief → `gate_contract.json` → generated gate:
+  `test_contract_and_gate_carry_the_invariant_end_to_end`, and the research prompt now teaches the
+  vocabulary (`research_node._LLM_SYSTEM_PROMPT`).
+- A free-text tolerance (no declared invariant) still renders the importability check and is marked
+  as documentation-only in the generated file: `test_free_text_tolerance_documents_but_does_not_assert`.
+- Generated gates stay ruff-clean, because they land in `tests/`:
+  `test_repo_generated_gates_stay_ruff_clean` (this caught the generator emitting `getattr` with a
+  constant).
+- `pytest tests/pipeline/test_executable_invariants.py -q` → 14 pass; whole suite
+  `ruff check src/ tests/ && mypy src/ && pytest tests/ -q` green (**CI-enforced**).
+
+**Known limit.** The generator cannot invent a check for a tolerance nobody expressed in the typed
+vocabulary: when a brief declares only free text, the gate documents it and checks importability only.
+Declaring executability is a research/spec decision, exactly like symbol names.
 
 ## Dependency graph (summary)
 
