@@ -328,24 +328,25 @@ the fixture tests had already pinned its shape.
 
 ---
 
-## 10. Deferred to a later phase (recorded 2026-11-29)
+## 10. Deferred to a later phase (recorded 2026-11-29, updated 2026-11-29)
 
-Three capabilities of the original goal — *orchestrate a team of coding agents for coding projects* —
-are **deliberately deferred**, not forgotten. Each entry states what already exists so the next
-phase starts from the truth rather than rediscovering it. None of this is started without an explicit
-decision; the canonical backlog is `docs/06` Phase G (the three deferred slices) plus this section.
+The original goal — *orchestrate a team of coding agents for coding projects* — had three missing
+capabilities. One (agent roles) is now implemented and recorded as §10.3; two remain **deliberately
+deferred**, not forgotten. Each entry states what already exists so the next phase starts from the
+truth rather than rediscovering it. None of this is started without an explicit decision; the
+canonical backlog is `docs/06` Phase G (the remaining slices) plus this section.
 
-### 10.1 Implementer and reviewer agent roles
+### 10.1 Parallel dispatch
 
 | State | Detail |
 |---|---|
-| Deferred | Role definitions, role-specialised prompts, and structured handoff artifacts (`specs/<task_id>/handoffs/`) |
-| Already built | `agents.role` is a **free-text column** (`src/dispatch/models.py`) and `GET /tasks/ready?role=` filters on task labels; the plane can *record* who worked on what, in what role |
-| Missing | No role vocabulary (no `implementer` / `reviewer` constants anywhere in `src/`), no per-role prompt/harness, no reviewer gate, no handoff schema |
-| Consequence today | One generic `opencode run` prompt per task (`scripts/sandbox/run_worktree_sandbox.sh`); "the reviewer" is a human reading a PR |
-| Depends on | nothing hard — but lands most naturally after parallel dispatch (roles need something to schedule them) |
+| Deferred | Concurrent execution of the ready set, explicit merge ordering, resumable run ledger |
+| Already built | The dispatcher is **serial** but *topologically correct* (`get_ready_tasks` + chain), per-task verify selection, and the plane's claim/lease/heartbeat machinery (`src/dispatch/service.py`) is designed for concurrent claimants (atomic conditional claims, one active assignment per task) |
+| Missing | No worker pool / scheduler; `src/pipeline/failure_diagnostician.execute_task_with_retry` is **not wired to the plane** ("Remaining work" item 3 below) — the plane does not yet learn about attempts or verdicts; no `reports/runs/<run_id>.json` ledger |
+| Consequence today | Tasks run one at a time (including through the new role graph); a mid-DAG crash loses the in-memory `completed` set (worktrees survive, state does not) |
+| Prerequisite | The plane wiring above, otherwise a concurrent dispatcher has nothing to schedule against |
 
-### 10.2 Parallel dispatch
+### 10.2 GitHub Projects v2 automation
 
 | State | Detail |
 |---|---|
@@ -355,7 +356,7 @@ decision; the canonical backlog is `docs/06` Phase G (the three deferred slices)
 | Consequence today | Tasks run one at a time; a mid-DAG crash loses the in-memory `completed` set (worktrees survive, state does not) |
 | Prerequisite | The plane wiring above, otherwise a concurrent dispatcher has nothing to schedule against |
 
-### 10.3 GitHub Projects v2 automation
+### 10.2 GitHub Projects v2 automation
 
 | State | Detail |
 |---|---|
@@ -364,6 +365,19 @@ decision; the canonical backlog is `docs/06` Phase G (the three deferred slices)
 | Missing | **Nothing in `src/` invokes it**: `POST /sweeps/github` is a placeholder ("register a projection adapter via `set_projection_adapter()`") and `GithubProjection` is referenced only by tests. There is no worker, cron or event hook |
 | Consequence today | The board projection is correct code that has to be triggered by hand (or from a test) |
 | Smallest next step | Register a `GithubProjection` adapter on the sweep endpoint + run it off `events` (never per heartbeat), then add `gate:needs-human` label/field automation at `attempt ≥ max_retries` |
+
+### 10.3 Implementer and reviewer agent roles — implemented 2026-11-29
+
+| State | Detail |
+|---|---|
+| Deferred | The remaining roles (planner / spec-author / gate-author / diagnostician) as agent invocations; a role for each is data the catalog can already express |
+| Already built | `src/pipeline/roles.py` — the role catalog (`implementer`, `reviewer`) as **data**: pipeline phase, sandbox mode, prompt template, handoff reads/writes, read-only flag. `src/pipeline/delegation.py` — the LangGraph graph that owns the policy: `prepare → implement → check_immutability → verify → review → diagnose → decide`, bounded retries, tamper detection, needs-human escalation |
+| How the two are kept independent | The implementer runs under `PIPELINE_PHASE=IMPLEMENTATION` and is the only role that may write `src/**`. The reviewer is a **separate invocation** under `PIPELINE_PHASE=VERIFY` with the worktree mounted **read-only** (`review` mode in `scripts/sandbox/run_worktree_sandbox.sh`), and its verdict is a JSON object on stdout, parsed host-side by `parse_review_verdict` |
+| Fail-closed | A green gate run is **not** success: the graph requires both green gates and an approving reviewer. Reviewer output that cannot be parsed, or an approval carrying blocker/major findings, is rejected at the schema level — there is no code path that returns an unverified approval |
+| Handoff artifacts | `reports/handoffs/<task_id>/` (gitignored, regenerable) — **never** `specs/**`, which stays immutable under Rule 1; `assert_unprotected` enforces this on path segments |
+| Recorded | Reviewer verdicts land in `runs.verdict` (the field already existed) and in the handoff artifact, so "who approved what, on which attempt" is answerable |
+| Run it | `python -m src.pipeline.run_pipeline --query "..." --delegate-roles` (Phase 4 then delegates instead of running the serial prompt loop) |
+| Tests | `tests/pipeline/test_roles.py` (19) + `tests/pipeline/test_delegation.py` (15) drive the real graph through a fake dispatcher: pass path, gate-failure retry, reviewer-rejection retry, budget exhaustion, tampering, vacuous pre-flight, unusable reviewer output. The `gate-guard` plugin now blocks *all* writes under `VERIFY`, and its 7 tests run in CI |
 
 ### 10.4 What this deferral does **not** touch
 

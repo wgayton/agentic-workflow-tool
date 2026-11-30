@@ -7,7 +7,10 @@ import type { Plugin } from "@opencode-ai/plugin";
  * canonical vocabulary (docs/04 §8):
  * - GATE_AUTHORING: may write `tests/gates/**` and `specs/**`; must NOT write `src/**`.
  * - IMPLEMENTATION (default): may write `src/**`; must NOT write `tests/gates/**` or `specs/**`.
- * - VERIFY: read-only for gates/specs (nothing may modify them during verification).
+ * - VERIFY: **read-only for every path** — gates/specs and `src/**` alike. Verification and
+ *   the independent reviewer (which also runs under VERIFY) must not be able to change what
+ *   they check. The reviewer's workspace is additionally mounted read-only by
+ *   `scripts/sandbox/run_worktree_sandbox.sh`; this is the in-agent guard.
  *
  * PIPELINE_PHASE is normalised to lower case, so `GATE_AUTHORING` and
  * `gate_authoring` are both accepted. Unset means IMPLEMENTATION (fail-safe:
@@ -32,6 +35,16 @@ export const GateGuardPlugin: Plugin = async ({ directory }) => {
   const rawPhase = process.env.PIPELINE_PHASE || "IMPLEMENTATION";
   const phase = rawPhase.toLowerCase();
   const gatePathsWritable = phase === "gate_authoring";
+  const readOnlyPhase = phase === "verify";
+
+  const blocked = (filePath: string, reason: string): Error =>
+    new Error(
+      `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=${rawPhase}. ${reason}`,
+    );
+
+  const readonlyReason =
+    "VERIFY is read-only for every path: verification and review must not change " +
+    "what they check (the reviewer's workspace is also mounted read-only).";
 
   return {
     "tool.execute.before": async (input, output) => {
@@ -44,18 +57,17 @@ export const GateGuardPlugin: Plugin = async ({ directory }) => {
           args.filePath ?? args.path ?? args.target_file ?? ""
         );
 
+        if (readOnlyPhase) {
+          throw blocked(filePath, readonlyReason);
+        }
         if (!gatePathsWritable && matchesAny(filePath, PROTECTED_GATE_PATHS)) {
-          throw new Error(
-            `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=${rawPhase}. ` +
-              `Deterministic gates under tests/gates/ and specs/ are immutable outside GATE_AUTHORING.`
+          throw blocked(
+            filePath,
+            "Deterministic gates under tests/gates/ and specs/ are immutable outside GATE_AUTHORING.",
           );
         }
-
         if (gatePathsWritable && matchesAny(filePath, PROTECTED_SRC_PATHS)) {
-          throw new Error(
-            `[gate-guard] Blocked write to "${filePath}" during PIPELINE_PHASE=gate_authoring. ` +
-              `Only tests/gates/ and specs/ may be authored in the Red phase.`
-          );
+          throw blocked(filePath, "Only tests/gates/ and specs/ may be authored in the Red phase.");
         }
       }
 
@@ -68,25 +80,22 @@ export const GateGuardPlugin: Plugin = async ({ directory }) => {
           ) || /(>|>>)\s*[^\s&]+/.test(command);
 
         if (isMutating) {
+          if (readOnlyPhase) {
+            throw blocked(command, readonlyReason);
+          }
           if (
             !gatePathsWritable &&
             (/(^|[\s/'"])tests\/gates(\/|[\s'"]|$)/.test(command) ||
               /(^|[\s/'"])specs(\/|[\s'"]|$)/.test(command))
           ) {
-            throw new Error(
-              `[gate-guard] Blocked mutating bash command targeting tests/gates/ or specs/ ` +
-                `in worktree "${directory}" during PIPELINE_PHASE=${rawPhase}.`
+            throw blocked(
+              command,
+              "Deterministic gates under tests/gates/ and specs/ are immutable outside GATE_AUTHORING.",
             );
           }
 
-          if (
-            gatePathsWritable &&
-            /(^|[\s/'"])src(\/|[\s'"]|$)/.test(command)
-          ) {
-            throw new Error(
-              `[gate-guard] Blocked mutating bash command targeting src/ ` +
-                `during PIPELINE_PHASE=gate_authoring.`
-            );
+          if (gatePathsWritable && /(^|[\s/'"])src(\/|[\s'"]|$)/.test(command)) {
+            throw blocked(command, "Only tests/gates/ and specs/ may be authored in the Red phase.");
           }
         }
       }

@@ -212,8 +212,8 @@ class WorktreeDispatcher:
         mode: str,
         extra_prompt: str | None = None,
     ) -> SandboxExecutionResult:
-        """Execute ``implement`` or ``verify`` mode inside a rootless Podman container."""
-        if mode not in {"gate_authoring", "implement", "verify"}:
+        """Execute a sandbox mode (``gate_authoring``/``implement``/``verify``/``review``)."""
+        if mode not in {"gate_authoring", "implement", "verify", "review"}:
             raise ValueError(f"Unsupported sandbox mode: {mode}")
         if not self.sandbox_script.exists():
             raise FileNotFoundError(f"Sandbox launcher not found: {self.sandbox_script}")
@@ -226,6 +226,7 @@ class WorktreeDispatcher:
             "gate_authoring": "GATE_AUTHORING",
             "implement": "IMPLEMENTATION",
             "verify": "VERIFY",
+            "review": "VERIFY",
         }[mode]
         if extra_prompt:
             env["TASK_DIAGNOSTIC_FEEDBACK"] = extra_prompt

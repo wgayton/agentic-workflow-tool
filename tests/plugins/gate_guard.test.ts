@@ -55,4 +55,41 @@ describe("gate-guard phase vocabulary", () => {
       hook({ tool: "bash" }, { args: { command: "rm -rf specs/gate_contract.json" } }),
     ).rejects.toThrow(/gate-guard/);
   });
+
+  it("makes VERIFY read-only for every path (reviewer cannot change what it reviews)", async () => {
+    for (const phase of ["VERIFY", "verify"]) {
+      const hook = await hookFor(phase);
+      for (const target of ["src/models/ode_stepper.py", "README.md", "src/notes.txt"]) {
+        await expect(hook({ tool: "write" }, { args: { filePath: target } })).rejects.toThrow(
+          /gate-guard/,
+        );
+        await expect(hook({ tool: "edit" }, { args: { filePath: target } })).rejects.toThrow(
+          /gate-guard/,
+        );
+      }
+      await expect(
+        hook({ tool: "bash" }, { args: { command: "echo x > src/solver.py" } }),
+      ).rejects.toThrow(/gate-guard/);
+      await expect(hook({ tool: "bash" }, { args: { command: "rm src/solver.py" } })).rejects.toThrow(
+        /gate-guard/,
+      );
+    }
+  });
+
+  it("still allows non-mutating bash during VERIFY (pytest/ruff/mypy)", async () => {
+    const hook = await hookFor("VERIFY");
+    await expect(
+      hook({ tool: "bash" }, { args: { command: "python -m pytest tests/gates/ -q" } }),
+    ).resolves.toBeUndefined();
+    await expect(
+      hook({ tool: "bash" }, { args: { command: "ruff check src/ tests/" } }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("names the read-only reason during VERIFY", async () => {
+    const hook = await hookFor("VERIFY");
+    await expect(hook({ tool: "write" }, { args: { filePath: "src/solver.py" } })).rejects.toThrow(
+      /read-only/,
+    );
+  });
 });

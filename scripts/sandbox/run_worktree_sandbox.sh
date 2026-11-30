@@ -33,6 +33,20 @@ fi
 
 echo "[Sandbox] Starting rootless Podman container '${CONTAINER_NAME}' in '${MODE}' mode..."
 
+# Mount set per mode. Review mode mounts the whole workspace read-only, so the
+# reviewer literally cannot change what it reviews (its verdict arrives on stdout
+# and is written host-side by the delegation layer).
+MOUNT_ARGS=()
+if [[ "${MODE}" == "review" ]]; then
+  MOUNT_ARGS=(-v "${ABS_WORKTREE}:/workspace:ro,Z")
+else
+  MOUNT_ARGS=(
+    -v "${ABS_WORKTREE}:/workspace:Z"
+    -v "${ABS_WORKTREE}/tests/gates:/workspace/tests/gates:ro,Z"
+    -v "${ABS_WORKTREE}/specs:/workspace/specs:ro,Z"
+  )
+fi
+
 NETWORK_ARGS=("--network=none")
 # Verify only the task's own gate suite: a decomposed DAG has sibling tasks whose
 # gates are legitimately still RED, and running the whole directory would fail
@@ -59,9 +73,22 @@ PY
     GATE_TARGET="/workspace/${RESOLVED}"
   fi
 fi
-CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest ${GATE_TARGET} --timeout=60")
+if [[ "${MODE}" == "verify" ]]; then
+  CMD_ARGS=("bash" "-lc" "ruff check src/ tests/ && mypy src/ && python -m pytest ${GATE_TARGET} --timeout=60")
+elif [[ "${MODE}" == "review" ]]; then
+  # Independent review: read-only workspace, no network, own prompt. The verdict
+  # is a JSON object on stdout, parsed host-side (fail-closed) by
+  # src/pipeline/roles.parse_review_verdict.
+  NETWORK_ARGS=("--network=none")
+  REVIEW_PROMPT="${TASK_PROMPT:-Review the implemented task under /workspace against its spec and gate suite and return a structured JSON verdict.}"
+  if [[ -n "${TASK_DIAGNOSTIC_FEEDBACK:-}" ]]; then
+    REVIEW_PROMPT="${REVIEW_PROMPT}
 
-if [[ "${MODE}" == "gate_authoring" ]]; then
+Previous review findings (verify each is addressed, do not rubber-stamp):
+${TASK_DIAGNOSTIC_FEEDBACK}"
+  fi
+  CMD_ARGS=("opencode" "run" "${REVIEW_PROMPT}")
+elif [[ "${MODE}" == "gate_authoring" ]]; then
   # Red-phase gate authoring: agent may write tests/gates/** and specs/**, never src/**.
   NETWORK_ARGS=("--network=slirp4netns:allow_host_loopback=false")
   AUTHORING_PROMPT="${TASK_PROMPT:-Read the gate contract under /workspace/specs/ and author the deterministic gate suite for this task. Do not write implementation code under /workspace/src/; the suite must fail against the unimplemented target (Red phase).}"
@@ -97,9 +124,7 @@ podman run --rm "${TTY_ARGS[@]}" \
   --memory="4g" \
   --pids-limit=256 \
   "${NETWORK_ARGS[@]}" \
-  -v "${ABS_WORKTREE}:/workspace:Z" \
-  -v "${ABS_WORKTREE}/tests/gates:/workspace/tests/gates:ro,Z" \
-  -v "${ABS_WORKTREE}/specs:/workspace/specs:ro,Z" \
+  "${MOUNT_ARGS[@]}" \
   -e PIPELINE_PHASE="${PIPELINE_PHASE:-${MODE}}" \
   -e TASK_ID="${TASK_ID}" \
   -e UV_CACHE_DIR=/tmp/uv-cache \

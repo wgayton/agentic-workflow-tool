@@ -157,6 +157,10 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
   verify RED → implemented → verify GREEN → deliberately broken implementation classified
   `NUMERICAL_INVARIANT` → gate tampering detected. Deterministic `--plan-only` runs via
   `--brief-json`.
+- **Agent roles (`--delegate-roles`):** Phase 4 delegates through a LangGraph policy graph — an
+  implementer (the only role that may write `src/**`) and an **independent reviewer** invoked
+  separately with a read-only worktree, whose structured verdict is fail-closed: green gates alone
+  are not success. Roles are data (`src/pipeline/roles.py`), so adding a role needs no new plumbing.
 - **Task decomposition:** a research brief becomes an N-task DAG — one task per methodology
   step, per dataset schema and per verified equation, plus an integration node — with research
   provenance on every task, disjoint file ownership, contracts scoped to what each task implements,

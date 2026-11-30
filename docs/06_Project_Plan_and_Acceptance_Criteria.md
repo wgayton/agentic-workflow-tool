@@ -399,16 +399,47 @@ tolerances in generated gates (G5).
 
 ### G2–G5. Remaining orchestration slices
 
-**Deferred to a later phase (2026-11-29) — do not start without a decision to do so:** implementer
-and reviewer agent roles, parallel dispatch, and the automation half of GitHub Projects v2 sync.
-See `docs/08` §10 for the precise built-vs-deferred split of each.
+**Deferred to a later phase (2026-11-29) — do not start without a decision to do so:** parallel
+dispatch and the automation half of GitHub Projects v2 sync. Implementer/reviewer agent roles were
+implemented the same day (see G2 below); see `docs/08` §10 for the built-vs-deferred split of each.
+
+#### G2. Implementer and reviewer agent roles — implemented 2026-11-29
+
+**Acceptance criteria**
+
+- Roles are data, not prose: `src/pipeline/roles.py` declares exactly the roles the graph invokes
+  (`implementer`, `reviewer`), each with a pipeline phase, sandbox mode, prompt template, handoff
+  reads/writes and a read-only flag. `pytest tests/pipeline/test_roles.py -q` → exit 0.
+- Role prompts reference only known placeholders; an unknown placeholder fails closed at
+  catalog-validation time (`test_unknown_placeholder_is_rejected`).
+- **Reviewer independence is enforced, not requested:** the reviewer runs as a separate invocation
+  under `PIPELINE_PHASE=VERIFY` with the worktree mounted read-only
+  (`tests/pipeline/test_sandbox_verify_target.py::test_review_mode_mounts_the_workspace_read_only_and_has_no_network`),
+  and the `gate-guard` plugin rejects *every* write during `VERIFY`
+  (`bun test tests/plugins` → 7 pass, run in CI).
+- **Fail closed:** a green gate run without an approving reviewer is not a pass, and reviewer output
+  that is not a valid verdict becomes `request_changes` with a blocker finding
+  (`test_unusable_reviewer_output_fails_closed`, `test_parse_review_verdict_fails_closed_on_garbage`,
+  `test_delegation_never_reports_a_pass_without_a_review`).
+- Both failure sources share one retry budget: gate failures and reviewer rejections each consume an
+  attempt, `gate:needs-human` at exhaustion
+  (`test_gate_failure_exhausting_the_budget_needs_human`,
+  `test_reviewer_rejection_exhausting_the_budget_needs_human`).
+- Gate tampering ends the task immediately with no retry
+  (`test_gate_tampering_ends_the_task_without_retrying`).
+- Handoff artifacts live under `reports/handoffs/<task_id>/`; writing one into `specs/**` or
+  `tests/**` is rejected, including via absolute paths (`test_handoffs_never_land_in_protected_paths`).
+- The policy is a typed state machine, tested end to end with a fake dispatcher and no Podman/LLM:
+  `pytest tests/pipeline/test_delegation.py -q` → exit 0.
+- CLI: `python -m src.pipeline.run_pipeline --help` lists `--delegate-roles`.
+
+#### G3–G5. Remaining slices
 
 | Slice | What it delivers | Gap it closes | Status |
 |---|---|---|---|
-| Implementer and reviewer agent roles | Role definitions, role-specialised prompts and structured handoff artifacts under `specs/<task_id>/handoffs/` | no agent team; one generic prompt | **Deferred** |
 | Parallel dispatch | Concurrent execution of the ready set, explicit merge ordering, persistent run ledger (`reports/runs/<run_id>.json`) with resume | serial execution; no run state | **Deferred** |
 | GitHub Projects v2 automation | Automated (event-driven) board projection, label/field state machine, automatic `gate:needs-human` escalation after N attempts | manual board sync; duplicate issues on re-run | **Partly superseded by `docs/08` Phase D** — the projection adapter, `gh`-backed client and field management exist and are tested, but nothing invokes them at runtime (`POST /sweeps/github` is a placeholder). The **wiring/automation** is **Deferred**; the duplicate-issue and escalation halves remain open. |
-| Executable research tolerances | Generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only | Open (not deferred) — cheap, self-contained, no dependency on the three deferred slices |
+| Executable research tolerances | Generated gates assert `rtol`/`atol`/Hypothesis properties from `numerical_tolerances` instead of comments | generated gates are structural only | Open (not deferred) — cheap, self-contained, no dependency on the two deferred slices |
 
 ## Dependency graph (summary)
 
