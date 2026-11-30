@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from src.pipeline.dag_planner import compile_workflow_dag, create_github_issues
+from src.pipeline.delegation import delegate_task
 from src.pipeline.failure_diagnostician import execute_task_with_retry
 from src.pipeline.gate_compiler import compile_task_artifacts
 from src.pipeline.research_node import run_research_synthesis
@@ -56,6 +57,15 @@ def main() -> int:
         "--no-gate-authoring",
         action="store_true",
         help="Do not generate red-phase gate tests for new tasks (Phase 3.2).",
+    )
+    parser.add_argument(
+        "--delegate-roles",
+        action="store_true",
+        help=(
+            "Phase 4: delegate each task through the implementer/reviewer role graph "
+            "(LangGraph policy + OpenCode execution, independent read-only reviewer) "
+            "instead of the serial prompt loop."
+        ),
     )
     parser.add_argument(
         "--brief-json",
@@ -104,6 +114,24 @@ def main() -> int:
 
         for task in ready:
             print(f"[Phase 4] Dispatching `{task.task_id}` into isolated Podman worktree...")
+            if args.delegate_roles:
+                outcome = delegate_task(
+                    task=task,
+                    dispatcher=dispatcher,
+                    max_retries=args.max_retries,
+                    constraints=list(brief.negative_constraints),
+                    reporter=print,
+                )
+                if not outcome.passed:
+                    print(
+                        f"[FAILED] `{task.task_id}` -> {outcome.outcome}: {outcome.detail}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                print(f"[PASSED] `{task.task_id}` verified with reviewer approval")
+                completed.add(task.task_id)
+                continue
+
             passed, wt_path, diagnoses = execute_task_with_retry(
                 task=task,
                 dispatcher=dispatcher,

@@ -46,10 +46,21 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+
+      - name: Install plugin dependencies
+        run: bun install
+
+      - name: Gate-guard plugin tests
+        run: bun test tests/plugins
 
       - name: Ruff
         run: ruff check src/ tests/

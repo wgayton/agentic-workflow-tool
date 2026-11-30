@@ -97,6 +97,50 @@ def test_verify_ignores_a_contract_test_file_absent_from_the_worktree(
     assert "pytest /workspace/tests/gates --timeout=60" in " ".join(args)
 
 
+def test_review_mode_mounts_the_workspace_read_only_and_has_no_network(
+    worktree: Path, tmp_path: Path
+) -> None:
+    args = _run_launcher(tmp_path, worktree, mode="review")
+    command = " ".join(args)
+
+    assert f"{worktree}:/workspace:ro,Z" in args
+    assert f"{worktree}:/workspace:Z" not in args
+    # The gate/spec sub-mounts are redundant under a read-only workspace.
+    assert "/workspace/tests/gates:ro,Z" not in command
+    assert "--network=none" in args
+    assert "opencode run" in command
+
+
+def test_review_mode_carries_prior_findings_into_the_prompt(worktree: Path, tmp_path: Path) -> None:
+    import os
+    import subprocess
+
+    fake_bin = tmp_path / "fakebin"
+    fake_bin.mkdir(exist_ok=True)
+    args_file = tmp_path / "podman-args.txt"
+    fake_podman = fake_bin / "podman"
+    fake_podman.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" > ' + str(args_file) + "\nexit 0\n",
+        encoding="utf-8",
+    )
+    fake_podman.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fake_bin}:{os.environ['PATH']}",
+        "TASK_DIAGNOSTIC_FEEDBACK": "INV-EXCHANGE is not asserted.",
+    }
+    proc = subprocess.run(
+        ["bash", str(SCRIPT), TASK_ID, str(worktree), "review"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    command = " ".join(args_file.read_text(encoding="utf-8").splitlines())
+    assert "INV-EXCHANGE is not asserted." in command
+
+
 def test_launcher_rejects_missing_arguments(tmp_path: Path) -> None:
     proc = subprocess.run(
         ["bash", str(SCRIPT)],
