@@ -1,0 +1,5 @@
+# One external dependency per line that web/src imports (react-dom/client and
+# react-dom/server are the react-dom package). The app-shell gate reads this file
+# so the manifest cannot drift from what is actually declared in package.json.
+react
+react-dom

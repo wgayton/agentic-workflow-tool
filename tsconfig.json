@@ -6,8 +6,16 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"],
-    "noEmit": true
+    "types": [
+      "node",
+      "bun-types"
+    ],
+    "noEmit": true,
+    "jsx": "react-jsx"
   },
-  "include": [".opencode/**/*.ts"]
+  "include": [
+    ".opencode/**/*.ts",
+    "web/**/*.ts",
+    "web/**/*.tsx"
+  ]
 }

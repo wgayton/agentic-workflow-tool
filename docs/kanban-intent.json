@@ -1,0 +1,192 @@
+{
+  "epic": {
+    "epic_id": "epic-kanban-ui",
+    "title": "Kanban UI for the dispatch plane (a projection client, not a new source of truth)",
+    "priority": "P2",
+    "context": "Greenfield front end beside the existing dispatch plane REST API (FastAPI, no auth, loopback/Caddy only). Repo already has node 20, bun, tsc and a Python gate suite. The board reads GET /board and writes through POST /tasks/{id}/transition; Postgres stays authoritative (docs/08 section 2). UI modelled on MIT-licensed kanban conventions (Wekan/Trello: lists, cards, drag between lists), implemented ourselves rather than vendored.",
+    "non_goals": [
+      "no new backend, no schema changes, no second source of truth",
+      "no authentication in the UI (the API is no-auth and loopback-only by design)",
+      "no mobile-native app, no offline mode, no realtime websockets (poll GET /events?since=)",
+      "no theming system, no i18n, no board editing (columns come from the task state machine)"
+    ],
+    "labels": [
+      "kanban",
+      "dispatch-plane",
+      "front-end"
+    ]
+  },
+  "stories": [
+    {
+      "story_id": "story-api-client",
+      "trigger": "when the UI starts",
+      "action": "it loads the API base URL from the environment and exposes typed client methods for GET /board, POST /tasks/{id}/transition and GET /events",
+      "outcome": "every UI action goes through one client with one error convention",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "Base URL comes from an injected config, never hard-coded, and a missing base URL fails at startup with a clear message"
+        },
+        {
+          "ordinal": 2,
+          "text": "board() returns columns keyed by task state in the documented state-machine order, each holding cards sorted by position"
+        },
+        {
+          "ordinal": 3,
+          "text": "transition(taskId, to, reason) sends {to, reason} and surfaces a 409 as a typed conflict error carrying the server reason"
+        },
+        {
+          "ordinal": 4,
+          "text": "events(since) returns the event list and the latest event id, so a poller can resume"
+        }
+      ],
+      "story_points": 3,
+      "labels": [
+        "client",
+        "foundation"
+      ]
+    },
+    {
+      "story_id": "story-board-render",
+      "trigger": "when the board loads",
+      "action": "the UI renders one column per task state with a card per task",
+      "outcome": "the board is readable at a glance and honest about failures",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "Every state in the state machine gets a column, in order, even when it is empty"
+        },
+        {
+          "ordinal": 2,
+          "text": "Each card shows task id, title, story points, labels and the current assignee"
+        },
+        {
+          "ordinal": 3,
+          "text": "An unreachable API renders an explicit error state with the failure reason, never a blank board"
+        },
+        {
+          "ordinal": 4,
+          "text": "A board with no tasks renders an explicit empty state per column"
+        }
+      ],
+      "story_points": 3,
+      "labels": [
+        "render",
+        "foundation"
+      ]
+    },
+    {
+      "story_id": "story-drag-transition",
+      "trigger": "when a user drags a card onto another column",
+      "action": "the UI applies the transition optimistically and reconciles with the server response",
+      "outcome": "legal moves settle and illegal moves explain themselves",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "A legal move updates the card's column immediately and is confirmed by the server response"
+        },
+        {
+          "ordinal": 2,
+          "text": "A rejected move (409) restores the card to its original column and shows the server's reason"
+        },
+        {
+          "ordinal": 3,
+          "text": "A network failure restores the card and shows the failure reason"
+        },
+        {
+          "ordinal": 4,
+          "text": "Dragging within the same column is a no-op that makes no request"
+        }
+      ],
+      "story_points": 3,
+      "labels": [
+        "interaction"
+      ]
+    },
+    {
+      "story_id": "story-card-detail",
+      "trigger": "when a user opens a card",
+      "action": "the UI shows the task's detail: description, gates, provenance, labels and attempt history",
+      "outcome": "the card explains what the work is without leaving the board",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "The detail view shows the task description, its gate files and its derived_from provenance"
+        },
+        {
+          "ordinal": 2,
+          "text": "The detail view shows attempt count and max retries, and marks a task that needs a human"
+        },
+        {
+          "ordinal": 3,
+          "text": "The detail view can be closed without changing the task's state"
+        },
+        {
+          "ordinal": 4,
+          "text": "The detail view is reachable by keyboard, not only by mouse click"
+        }
+      ],
+      "story_points": 3,
+      "labels": [
+        "detail"
+      ]
+    },
+    {
+      "story_id": "story-live-feed",
+      "trigger": "when the board is open",
+      "action": "the UI polls GET /events?since=<last seen> on an interval and refreshes the board",
+      "outcome": "the board tracks other agents' progress without a websocket",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "The poller resumes from the last seen event id and never re-processes an event"
+        },
+        {
+          "ordinal": 2,
+          "text": "A poll that returns new events refreshes the board exactly once"
+        },
+        {
+          "ordinal": 3,
+          "text": "A failing poll does not break the board and is reported in the feed"
+        },
+        {
+          "ordinal": 4,
+          "text": "Polling stops when the board is closed"
+        }
+      ],
+      "story_points": 2,
+      "labels": [
+        "live"
+      ]
+    },
+    {
+      "story_id": "story-app-shell",
+      "trigger": "when the app is served",
+      "action": "the shell hosts the board, the feed and the client, and is buildable with the repo's existing tooling",
+      "outcome": "one bundle, one static host, no new build system",
+      "acceptance_criteria": [
+        {
+          "ordinal": 1,
+          "text": "A single command builds a browser bundle from the TypeScript sources using the repo's existing tooling"
+        },
+        {
+          "ordinal": 2,
+          "text": "The bundle is servable as static files and reads its API base URL from an injected config"
+        },
+        {
+          "ordinal": 3,
+          "text": "The shell reports API health and surfaces a clear message when the API is unreachable"
+        },
+        {
+          "ordinal": 4,
+          "text": "The app has no dependency outside those declared in package.json"
+        }
+      ],
+      "story_points": 2,
+      "labels": [
+        "shell",
+        "build"
+      ]
+    }
+  ]
+}

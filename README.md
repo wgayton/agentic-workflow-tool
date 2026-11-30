@@ -144,6 +144,8 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 | [docs/04_Deterministic_Gates_and_Test_Harness.md](docs/04_Deterministic_Gates_and_Test_Harness.md) | gate SOP (red-phase, immutability, escalation) |
 | [docs/INSTALL_GUIDE.md](docs/INSTALL_GUIDE.md) · [docs/SANDBOX_README.md](docs/SANDBOX_README.md) | environment & sandbox setup |
 | [docs/07_Memorilla_Integration.md](docs/07_Memorilla_Integration.md) | optional prompt-context compressor (REST + MCP) — **disabled by default**; §8 has enable/disable steps |
+| [docs/09_Orchestration_How_To.md](docs/09_Orchestration_How_To.md) | **step-by-step operator guide** — brief → decompose → red gates → delegated implement/review → PR, with real commands, expected output and troubleshooting |
+| [web/README.md](web/README.md) | **the kanban UI** — board projection over the dispatch plane (`GET /board` + drag-to-`transition`), modelled on MIT-licensed kanban conventions |
 | [05_Pipeline_Task_Tracker.xlsx](05_Pipeline_Task_Tracker.xlsx) | task tracker |
 
 ## Project status

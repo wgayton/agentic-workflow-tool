@@ -1,0 +1,133 @@
+/* Kanban board styling: MIT-licensed kanban conventions (columns, cards, drag). */
+
+:root {
+  --bg: #0f1115;
+  --column: #171a21;
+  --card: #1f2430;
+  --line: #2b3240;
+  --text: #e6e9ef;
+  --muted: #9aa4b2;
+  --accent: #4f9cf9;
+  --danger: #f97066;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.app { padding: 16px 20px 40px; }
+.app--error { max-width: 60ch; margin: 10vh auto; text-align: center; }
+.app__reason { color: var(--danger); font-family: ui-monospace, monospace; }
+
+.health { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.health--down { color: var(--danger); }
+
+.kanban__header { display: flex; align-items: baseline; gap: 12px; }
+.kanban__header h1 { font-size: 18px; margin: 0 0 12px; }
+.kanban__hint { color: var(--muted); font-size: 12px; }
+
+.kanban__notices { list-style: none; margin: 0 0 12px; padding: 0; }
+.notice { padding: 6px 10px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
+.notice--error { background: rgba(249, 112, 102, 0.15); color: var(--danger); }
+.notice--info { background: rgba(79, 156, 249, 0.15); color: var(--accent); }
+
+.kanban__columns { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; }
+
+.column {
+  flex: 0 0 250px;
+  background: var(--column);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  min-height: 200px;
+}
+
+.column__title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.column__count {
+  background: var(--card);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+.column__cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.column__empty { color: var(--muted); font-size: 12px; text-align: center; padding: 8px 0; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: grab;
+}
+.card--pending { opacity: 0.6; border-style: dashed; }
+.card--needs-human { border-color: var(--danger); }
+
+.card__title { font-size: 13px; margin: 0 0 6px; }
+.card__meta { display: flex; gap: 8px; align-items: center; margin: 0; font-size: 11px; color: var(--muted); }
+.card__meta code { font-size: 11px; }
+.card__assignee::before { content: "@"; }
+.card__points { margin-left: auto; }
+
+.card__labels { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; }
+.card__labels li {
+  font-size: 10px;
+  background: rgba(79, 156, 249, 0.18);
+  color: var(--accent);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.card__open {
+  margin-top: 8px;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.detail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: min(420px, 92vw);
+  height: 100vh;
+  background: var(--column);
+  border-left: 1px solid var(--line);
+  padding: 16px;
+  overflow: auto;
+}
+
+.detail__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.detail__header h2 { font-size: 15px; margin: 0; }
+.detail__header button { background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+
+.detail__grid { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 16px 0; }
+.detail__grid dt { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+.detail__grid dd { margin: 0; }
+.detail__grid ul { margin: 0; padding-left: 16px; }
+.detail__flag { color: var(--danger); margin-left: 8px; }
+.detail__description { color: var(--muted); white-space: pre-wrap; }
+
+.feed { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+.feed h2 { font-size: 12px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.feed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.feed__empty { color: var(--muted); font-size: 12px; }

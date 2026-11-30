@@ -27,19 +27,32 @@ jobs:
         env:
           PR_LABELS: "${{ join(github.event.pull_request.labels.*.name, ',') }}"
         run: |
-          # Gate/spec changes are only permitted through a reviewed `gate-amendment` PR
+          # Gate/spec *changes* are only permitted through a reviewed `gate-amendment` PR
           # (see docs/04_Deterministic_Gates_and_Test_Harness.md -> "Amendment procedure").
+          #
+          # Phase 3 legitimately *adds* a spec/contract/gate suite for each new task, so a
+          # pure addition (status A) is allowed: those files did not exist on the base and
+          # cannot weaken anything that did. Modifying, renaming or deleting an existing
+          # protected file is never allowed here -- that is the amendment path.
           if [[ ",$PR_LABELS," == *",gate-amendment,"* ]]; then
             echo "::notice::gate-amendment label present - immutability check waived (requires review)."
             exit 0
           fi
+          STATUS=$(git diff --name-status "origin/${{ github.base_ref }}...HEAD" -- tests/gates/ specs/)
           CHANGED=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- tests/gates/ specs/)
-          if [ -n "$CHANGED" ]; then
-            echo "::error::Implementation PR modified protected gate or spec files:"
-            echo "$CHANGED"
+          ADDED=$(echo "$STATUS" | awk '$1=="A" {print $2}')
+          TOUCHED=$(echo "$STATUS" | awk '$1!="A" && $1!="" {print $2}')
+          if [ -n "$ADDED" ]; then
+            echo "::notice::Added new protected artifacts (new task plans, not amendments):"
+            echo "$ADDED"
+          fi
+          if [ -n "$TOUCHED" ]; then
+            echo "::error::Implementation PR modified existing protected gate or spec files:"
+            echo "$TOUCHED"
             echo "::error::If this is an intentional gate change, add the gate-amendment label and request review (docs/04)."
             exit 1
           fi
+          [ -z "$CHANGED" ] && echo "::notice::no protected-path changes besides additions"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -61,6 +74,12 @@ jobs:
 
       - name: Gate-guard plugin tests
         run: bun test tests/plugins
+
+      - name: Kanban UI gates
+        run: bun test web
+
+      - name: Kanban UI build
+        run: bun run build:web
 
       - name: Ruff
         run: ruff check src/ tests/

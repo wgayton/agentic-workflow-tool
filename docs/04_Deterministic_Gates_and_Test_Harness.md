@@ -115,6 +115,20 @@ PR. There is exactly one sanctioned exception, and it is **reviewed and label-ga
    implementation.
 6. **Record it:** update this section and `AGENTS.md` if the procedure itself changes.
 
+### What is *not* an amendment: Phase 3 additions
+
+Phase 3 emits a spec, a gate contract and a red-phase suite **for each new task**, so a
+feature or epic PR legitimately *adds* files under `specs/<task_id>/` and
+`tests/gates/test_<task_id>.py`. Those files did not exist on the base branch and cannot
+weaken anything that did, so the immutability step in `gate-verify.yml` allows status `A`
+(additions) and still rejects `M`, `D` and `R` (modifications, deletions, renames of
+anything already on `main`). The check reports the additions as a notice so they stay
+visible in the run log.
+
+This is what lets the plan, its contracts and its gates land together with the feature
+they describe, while the amendment procedure above still governs every *change* to an
+existing gate or contract.
+
 ### Why this exists
 
 Issue #15 found real bypasses in the forbidden-import AST check (`os.system`, `urllib.request`,
