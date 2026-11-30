@@ -381,8 +381,15 @@ canonical backlog is `docs/06` Phase G (the remaining slices) plus this section.
 
 ### 10.4 What this deferral does **not** touch
 
-- Executable research tolerances stays open and is *not* deferred — it is small and
-  self-contained. `docs/06` Phase G carries the current status of each slice.
+- **Executable research tolerances — implemented 2026-11-29.** A brief can now declare each
+  tolerance in a typed vocabulary (`schemas.NumericalInvariant`: `approximates`,
+  `conserves_total`, `conserves_row_totals`, `all_finite`, `all_non_negative`) and
+  `gate_authoring` renders a real assertion per kind instead of a comment. Literal `args` only,
+  fail-closed validation, and a declared invariant with no generated test is rejected as unmapped.
+  `docs/06` Phase G5 carries the acceptance criteria; the honest limit is recorded there: when a
+  brief declares only free text, the gate documents the tolerance and checks importability only.
+- **The plane's core (Phases A–D) is complete and green**; deferring orchestration does not mean
+  deferring the intent/decomposition/dispatch substrate those phases delivered.
 - The plane's core (Phases A–D) is complete and green; deferring orchestration does not mean
   deferring the intent/decomposition/dispatch substrate those phases delivered.
 

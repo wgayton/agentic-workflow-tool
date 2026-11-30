@@ -71,12 +71,20 @@ _LLM_SYSTEM_PROMPT = (
     "negative_constraints, return ONLY a JSON object matching this shape: "
     '{"brief_id", "research_question", "summary", "methodology_steps": [..], '
     '"equations": [{"symbol", "expression_plaintext", "variables", "tolerance_abs", '
-    '"tolerance_rel", "citation_id"}], "dataset_schemas": [{"dataset_name", "format", '
-    '"columns", "invariants"}], "citations": [{"source_id", "title", "authors", '
+    '"tolerance_rel", "citation_id", "invariant"}], "dataset_schemas": [{"dataset_name", '
+    '"format", "columns", "invariants"}], "citations": [{"source_id", "title", "authors", '
     '"year", "excerpt"}], "negative_constraints": [..]}. '
     "Every citation_id used by an equation MUST appear in citations, and every "
     "citation must be a real, resolvable source (arXiv ID, DOI, PubMed ID or URL). "
-    "Never invent sources."
+    "Never invent sources. "
+    "OPTIONAL 'invariant' on an equation makes the tolerance *executable* in the generated "
+    "gate suite: {\"kind\": <kind>, \"entry_point\": <symbol to call>, \"args\": [literal "
+    "arguments], ...}. Allowed kinds: approximates (needs \"expected\": literal result), "
+    "conserves_total (sum(result) == sum(args[0])), conserves_row_totals (every returned row "
+    "has the same total, == sum(args[0])), all_finite, all_non_negative. Choose the kind "
+    "that matches the physics; omit 'invariant' when no kind fits -- a free-text tolerance "
+    "is documentation only. Arguments and expected values must be JSON literals (numbers, "
+    "lists), never code."
 )
 
 
