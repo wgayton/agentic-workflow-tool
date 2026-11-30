@@ -5,7 +5,9 @@
 > **dispatch/assignment plane** that records which agent works on which task, in what state, with
 > what outcome. Phases A–D (intent, recursive decomposition, dispatch plane, REST API, GitHub
 > projection) are built and green; Phase E (MCP + skill) and Phase F (kanban UI) are the remaining
-> work. Every phase below has deterministic acceptance criteria in the style of `docs/06`.
+> work. **Agent roles, parallel dispatch and Projects v2 automation are deliberately deferred** —
+> see §10 for the built-vs-deferred split of each. Every phase below has deterministic acceptance
+> criteria in the style of `docs/06`.
 
 ---
 
@@ -307,7 +309,8 @@ the fixture tests had already pinned its shape.
 2. **Phase E** MCP + skill, and **Phase F** kanban UI.
 3. **Wire the existing dispatcher** (`src/pipeline/worktree_dispatcher.py`) to claim/transition/
    record runs through this plane, so `execute_task_with_retry` is a client rather than the
-   recording mechanism.
+   recording mechanism. This is the prerequisite for the deferred parallel dispatch (§10.2) and
+   Projects v2 automation (§10.3); it is tracked there, not scheduled here.
 
 ---
 
@@ -325,9 +328,53 @@ the fixture tests had already pinned its shape.
 
 ---
 
-## 10. References
+## 10. Deferred to a later phase (recorded 2026-11-29)
 
-- `docs/06_Project_Plan_and_Acceptance_Criteria.md` — Phase G (ORCH-1..5) and the deterministic
+Three capabilities of the original goal — *orchestrate a team of coding agents for coding projects* —
+are **deliberately deferred**, not forgotten. Each entry states what already exists so the next
+phase starts from the truth rather than rediscovering it. None of this is started without an explicit
+decision; the canonical backlog is `docs/06` Phase G (the three deferred slices) plus this section.
+
+### 10.1 Implementer and reviewer agent roles
+
+| State | Detail |
+|---|---|
+| Deferred | Role definitions, role-specialised prompts, and structured handoff artifacts (`specs/<task_id>/handoffs/`) |
+| Already built | `agents.role` is a **free-text column** (`src/dispatch/models.py`) and `GET /tasks/ready?role=` filters on task labels; the plane can *record* who worked on what, in what role |
+| Missing | No role vocabulary (no `implementer` / `reviewer` constants anywhere in `src/`), no per-role prompt/harness, no reviewer gate, no handoff schema |
+| Consequence today | One generic `opencode run` prompt per task (`scripts/sandbox/run_worktree_sandbox.sh`); "the reviewer" is a human reading a PR |
+| Depends on | nothing hard — but lands most naturally after parallel dispatch (roles need something to schedule them) |
+
+### 10.2 Parallel dispatch
+
+| State | Detail |
+|---|---|
+| Deferred | Concurrent execution of the ready set, explicit merge ordering, resumable run ledger |
+| Already built | The dispatcher is **serial** but *topologically correct* (`get_ready_tasks` + chain), per-task verify selection, and the plane's claim/lease/heartbeat machinery (`src/dispatch/service.py`) is designed for concurrent claimants (atomic conditional claims, one active assignment per task) |
+| Missing | No worker pool / scheduler; `src/pipeline/failure_diagnostician.execute_task_with_retry` is **not wired to the plane** ("Remaining work" item 3 below) — the plane does not yet learn about attempts or verdicts; no `reports/runs/<run_id>.json` ledger |
+| Consequence today | Tasks run one at a time; a mid-DAG crash loses the in-memory `completed` set (worktrees survive, state does not) |
+| Prerequisite | The plane wiring above, otherwise a concurrent dispatcher has nothing to schedule against |
+
+### 10.3 GitHub Projects v2 automation
+
+| State | Detail |
+|---|---|
+| Deferred | Automatic, event-driven invocation of the projection, and the escalation/duplicate-issue automation |
+| Already built | The full projection exists and is tested: `src/dispatch/github_projects.py` (`GithubProjection.plan/apply`, content-hash idempotence, lazy task materialisation) and the real `gh`-backed client `src/dispatch/gh_client.py` (`ensure_fields`, option-name writes) — `docs/08` §7 / Phase D |
+| Missing | **Nothing in `src/` invokes it**: `POST /sweeps/github` is a placeholder ("register a projection adapter via `set_projection_adapter()`") and `GithubProjection` is referenced only by tests. There is no worker, cron or event hook |
+| Consequence today | The board projection is correct code that has to be triggered by hand (or from a test) |
+| Smallest next step | Register a `GithubProjection` adapter on the sweep endpoint + run it off `events` (never per heartbeat), then add `gate:needs-human` label/field automation at `attempt ≥ max_retries` |
+
+### 10.4 What this deferral does **not** touch
+
+- Executable research tolerances stays open and is *not* deferred — it is small and
+  self-contained. `docs/06` Phase G carries the current status of each slice.
+- The plane's core (Phases A–D) is complete and green; deferring orchestration does not mean
+  deferring the intent/decomposition/dispatch substrate those phases delivered.
+
+## 11. References
+
+- `docs/06_Project_Plan_and_Acceptance_Criteria.md` — Phase G (team orchestration) and the deterministic
   acceptance-criteria style used here.
 - `docs/02_Schemas_and_Contracts_Spec.md` §4 — the existing deterministic decomposition rules this
   feature set extends.
