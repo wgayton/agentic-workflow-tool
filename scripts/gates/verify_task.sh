@@ -16,6 +16,15 @@ if [[ -z "${TASK_ID}" ]]; then
   exit 2
 fi
 
+# Run from a tree that actually contains src/ (the repo root or a task worktree).
+# Without it ruff fails with a confusing "No such file" and mypy has nothing to check.
+if [[ ! -d "src" ]]; then
+  echo "[gate] ERROR: no src/ directory in $(pwd)." >&2
+  echo "[gate] Run this from the repository root or from a task worktree (a fresh" >&2
+  echo "[gate] worktree created from main contains src/ and the task's specs/)." >&2
+  exit 2
+fi
+
 REPORTS_DIR="${REPORTS_DIR:-reports}"
 mkdir -p "${REPORTS_DIR}"
 

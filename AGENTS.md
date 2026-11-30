@@ -71,6 +71,7 @@ agentic-workflow-tool/
 │   ├── 05 -> ../05_Pipeline_Task_Tracker.xlsx      # task tracker (repo root)
 │   ├── 06_Project_Plan_and_Acceptance_Criteria.md  # full plan, deterministic acceptance criteria
 │   ├── 07_Memorilla_Integration.md               # optional prompt compression (disabled by default)
+│   ├── 09_Orchestration_How_To.md                # step-by-step operator guide (brief -> gated, reviewed code)
 │   ├── 08_Intent_and_Dispatch_Plane.md  # story-based intent + agent dispatch plane (Postgres SSOT)
 │   ├── INSTALL_GUIDE.md                            # local lab setup (Podman, k3s/kind, Hindsight)
 │   └── SANDBOX_README.md                           # sandbox architecture

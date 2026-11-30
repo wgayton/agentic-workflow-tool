@@ -271,16 +271,28 @@ def test_contract_and_gate_carry_the_invariant_end_to_end(tmp_path: Path) -> Non
     assert contracts[0].numerical_tolerances["INV-EXCHANGE"]["invariant"]["entry_point"] == "step"
 
 
-def test_repo_generated_gates_stay_ruff_clean(tmp_path: Path) -> None:
-    """A generated suite lands in tests/, so it must satisfy the repo's lint rules."""
+def test_repo_generated_gates_stay_ruff_clean() -> None:
+    """A generated suite lands in tests/gates/, so CI's `ruff check src/ tests/` must pass on it.
+
+    The file is linted from inside the repo (a temp dir under tests/), because that is the
+    only place the repo's isort config applies -- linting a bare temp dir uses ruff's
+    defaults and produces false I001 findings on the first-party import.
+    """
+    import shutil
+
     source = render_gate_source(_task(), _contract("conserves_total"))
-    target = tmp_path / "test_generated_gate.py"
-    target.write_text(source, encoding="utf-8")
-    proc = subprocess.run(
-        ["ruff", "check", str(target)],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=REPO_ROOT,
-    )
+    scratch = REPO_ROOT / "tests" / "_generated_lintcheck"
+    scratch.mkdir(parents=True, exist_ok=True)
+    try:
+        target = scratch / "test_generated_gate.py"
+        target.write_text(source, encoding="utf-8")
+        proc = subprocess.run(
+            ["ruff", "check", "tests/_generated_lintcheck"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=REPO_ROOT,
+        )
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr

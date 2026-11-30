@@ -134,6 +134,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 | Doc | Contents |
 |---|---|
 | [AGENTS.md](AGENTS.md) | **start here** — orientation, rules, conventions for contributors/agents |
+| [docs/09_Orchestration_How_To.md](docs/09_Orchestration_How_To.md) | **step-by-step operator guide** — brief → decompose → red gates → delegated implement/review → PR, with real commands, expected output and troubleshooting |
 | [docs/06_Project_Plan_and_Acceptance_Criteria.md](docs/06_Project_Plan_and_Acceptance_Criteria.md) | every task for full functionality, with deterministic acceptance criteria |
 | [docs/Research & Scientific Coding Agentic Pipeline Architecture.md](docs/Research%20&%20Scientific%20Coding%20Agentic%20Pipeline%20Architecture.md) | end-to-end architecture |
 | [docs/08_Intent_and_Dispatch_Plane.md](docs/08_Intent_and_Dispatch_Plane.md) | story-based intent, recursive decomposition and the agent dispatch plane (Postgres SSOT + REST) |
