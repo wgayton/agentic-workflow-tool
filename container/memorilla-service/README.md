@@ -6,7 +6,7 @@ Thin wrapper that turns [Memorilla](https://github.com/snap-stanford/memorilla)
 | Surface | Path | Consumer |
 |---|---|---|
 | REST | `GET /health`, `POST /v1/compress`, `POST /v1/answer` | `src/pipeline/memorilla.py` (research synthesis) |
-| MCP | `/mcp` (streamable HTTP) — tools `memorilla_compress`, `memorilla_answer`, `memorilla_health` | agent sessions via `opencode.json` |
+| MCP | `/mcp` (streamable HTTP) — tools `memorilla_compress`, `memorilla_answer`, `memorilla_health` | agent sessions via the global OpenCode config (`~/.config/opencode/opencode.json`) |
 
 ## Why a wrapper exists
 

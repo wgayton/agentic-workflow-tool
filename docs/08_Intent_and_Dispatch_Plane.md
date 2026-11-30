@@ -183,7 +183,7 @@ so a crashed agent can never strand a task — on expiry the assignment is relea
 (`UPDATE tasks SET state='claimed' WHERE id=? AND state='ready'` + row-count check), which behaves
 identically on SQLite and Postgres — no `SKIP LOCKED`, no dialect-specific SQL in shared code paths.
 
-### 6.3 API (no auth — loopback only, published via Caddy `*.home.arpa` per `mcp/podman-proxy`)
+### 6.3 API (no auth — loopback only, published via Caddy `*.home.arpa` per the podman-proxy MCP server, sibling repo `../podman-proxy`)
 
 | Endpoint | Purpose |
 |---|---|
@@ -292,7 +292,7 @@ Each phase is its own branch + PR; `tests/gates/**` and `specs/**` stay untouche
   were run against the live board as the **[LAB]** acceptance step (see §7).
 
 ### Phase E — MCP + skill guidance (SD-1..SD-4)
-- `mcp/intent/` MCP server (wrapping the REST API, `opencode.json` registration) plus
+- `mcp/intent/` MCP server (wrapping the REST API, global OpenCode MCP registration) plus
   `.opencode/skills/intent-decomposition/SKILL.md` SOP: story format, AC rules, atomicity predicate,
   unit-test-first, stop conditions, provenance format.
 

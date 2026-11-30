@@ -14,7 +14,7 @@ This roadmap defines the step-by-step execution plan for building the research a
 ## Phase 1: Foundation — GitHub, Hindsight & OpenCode Hooks
 
 ☐ **Task 1.1 — Initialize GitHub Repository & Project Board:** Create repo structure (src/, specs/, tests/gates/, docs/, .github/workflows/), configure branch protection on main, and set up GitHub Projects v2 with custom status fields.
-☐ **Task 1.2 — Deploy Hindsight Memory & GitHub MCP:** Stand up Hindsight server with project bank (bank_id: sci-pipeline) and configure both Hindsight MCP and GitHub MCP in opencode.json.
+☐ **Task 1.2 — Deploy Hindsight Memory & GitHub MCP:** Stand up Hindsight server with project bank (bank_id: sci-pipeline) and configure both Hindsight MCP and GitHub MCP in the global OpenCode config (`~/.config/opencode/opencode.json`).
 ☐ **Task 1.3 — Build OpenCode Gate-Guard Lifecycle Plugin:** Implement .opencode/plugins/gate-guard.ts hooking into tool.execute.before to block writes to tests/gates/** when PIPELINE_PHASE=IMPLEMENTATION.
 ## Phase 2: Research & Gated Orchestration Planner (LangGraph)
 

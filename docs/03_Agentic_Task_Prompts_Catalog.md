@@ -12,7 +12,7 @@ Initialize the repository structure for our scientific coding pipeline:
 ### Prompt 1.2 — OpenCode Hindsight & Gate-Guard Hook Setup
 
 Configure OpenCode in this repository for gated scientific development:
-1. Register the Hindsight MCP server (`bank_id: "sci-pipeline"`) and GitHub MCP server in `opencode.json`.
+1. Register the Hindsight MCP server (`bank_id: "sci-pipeline"`) and GitHub MCP server in the global OpenCode config (`~/.config/opencode/opencode.json`, `mcp.servers`).
 2. Create `.opencode/plugins/gate-guard.ts` hooking into `tool.execute.before`.
 3. Inspect all file-write and shell-mutation tool calls: if the target path matches `tests/gates/**` and `process.env.PIPELINE_PHASE !== "GATE_AUTHORING"`, block the call and return an error stating that deterministic gate tests are read-only during implementation.
 4. Verify TypeScript compilation and plugin registration.
