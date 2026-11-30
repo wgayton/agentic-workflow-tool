@@ -3,35 +3,5 @@
   "plugin": [
     "./.opencode/plugins/gate-guard.ts",
     "./.opencode/plugins/hindsight/index.ts"
-  ],
-  "mcp": {
-    "servers": {
-      "hindsight": {
-        "type": "remote",
-        "url": "{env:HINDSIGHT_MCP_URL}",
-        "oauth": false,
-        "timeout": {
-          "startup": 60000
-        },
-        "headers": {
-          "Authorization": "Bearer {env:HINDSIGHT_API_KEY}"
-        }
-      },
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer {env:GH_TOKEN}",
-          "X-MCP-Toolsets": "default,projects,actions"
-        }
-      },
-      "podman-proxy": {
-        "type": "local",
-        "command": ["bun", "run", "mcp/podman-proxy/src/index.ts"],
-        "cwd": ".",
-        "protocol": "legacy"
-      }
-    }
-  }
+  ]
 }

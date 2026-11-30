@@ -434,8 +434,9 @@ byte-equality of vectors is not preserved.
 
 ## 7. OpenCode, plugins and MCP
 
-`opencode.json` (repo root) already registers the gate-guard plugin and both MCP
-servers with env-var secrets only:
+`opencode.json` (repo root) registers the pipeline plugins only (gate-guard +
+hindsight). The MCP servers are **global** — `~/.config/opencode/opencode.json`
+(promoted 2026-11-30, absolute paths for local servers, env-var secrets only):
 
 ```bash
 bun install                                    # @opencode-ai/plugin, typescript, @types/node
@@ -444,10 +445,11 @@ bun test ./tests/plugins/gate_guard.test.ts    # 4 pass / 17 assertions
 ```
 
 MCP endpoints come from env: `HINDSIGHT_MCP_URL`, `HINDSIGHT_API_KEY`,
-`GH_TOKEN`. `opencode.json` uses the OpenCode **V2** shape: servers under
+`GH_TOKEN`. The global config uses the OpenCode **V2** shape: servers under
 `mcp.servers`, `{env:NAME}` substitution (the older `${env:}` form is *not*
-substituted), and `protocol: "legacy"` for classic stdio servers. All four
-servers verified connected 2026-11-28 (`opencode mcp list`).
+substituted), and `protocol: "legacy"` for classic stdio servers. Global
+registration verified 2026-11-30: `opencode mcp list` reports all four servers
+connected from the repo, from `$HOME`, and from `/tmp` (project-independent).
 
 The GitHub MCP is **GitHub's official remote server** — no Node/npm/bunx and no
 local package needed:
@@ -472,8 +474,8 @@ local package needed:
 
 ### 7.1 Hindsight harness plugin (`.opencode/plugins/hindsight/`)
 
-Beyond the Hindsight **MCP** server (registered in `opencode.json`, provides the
-native `hindsight_*` tools), the repo ships an OpenCode **plugin** that wires the
+Beyond the Hindsight **MCP** server (registered in the global OpenCode config,
+provides the native `hindsight_*` tools), the repo ships an OpenCode **plugin** that wires the
 harness itself to the memory bank:
 
 1. **Recall-on-prompt** — when a session's context is assembled, memories relevant
@@ -580,7 +582,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:30888/mcp/sci-pipeline
   authenticated call fails.
 - **Concurrent config edits**: an unsaved editor buffer reverted a config
   migration once (the MCP briefly served the archived package again). Reload
-  `opencode.json` in the editor before saving. Also note `opencode mcp list`
+  the config file you edited (project `opencode.json` or global `~/.config/opencode/opencode.json`)
+  before saving. Also note `opencode mcp list`
   reports the *last attempt's* cached state — a failed server is not retried
   until a config edit or reconnect triggers one.
 - **Hindsight `latest` requires an LLM** (`HINDSIGHT_API_LLM_API_KEY` at startup)
@@ -601,12 +604,17 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:30888/mcp/sci-pipeline
 
 ## 11. Name-based reverse proxy for podman services (podman-proxy MCP) — *verified 2026-11-28*
 
+> **Since 2026-11-30 the server lives in its own repository**, sibling to this
+> one: `../podman-proxy` (own tests, own CI, own docs — extracted from the former
+> `mcp/podman-proxy/` directory here). The host-side MCP registration is global
+> and points at that repo; nothing about it is tracked in this repo.
+
 Name-based routing to rootless podman services:
 `https://<name>.home.arpa` → `/etc/hosts` (name resolution) → `127.0.0.1:443` →
 caddy (Host-header routing) → podman container. Managed through MCP tools
 (`proxy_add/update/remove/status`, `hosts_*`, `containers_list`; every mutator has
 `dry_run`, every change is journaled to `~/.local/state/sci-proxy/journal.jsonl`).
-Design + security model: [`mcp/podman-proxy/README.md`](../mcp/podman-proxy/README.md)
+Design + security model: [`../podman-proxy/README.md`](../podman-proxy/README.md)
 (issue #45, PR #46).
 
 Correct install sequence (exactly what was executed and verified on this host):
@@ -619,12 +627,14 @@ bun --version                                        # MCP runtime; no Node/npm 
 ls ~/.config/containers/systemd/caddy.container      # pre-existing caddy quadlet is reused, not replaced
 
 # 1. phase 1 — user-level: sites/ layout + Caddyfile import + caddy image + quadlet start
-bash mcp/podman-proxy/scripts/install.sh
+cd ../podman-proxy && bash scripts/install.sh
 
 # 2. phase 2 — one-time privileged step (prompts for password): hosts helper + sudoers drop-in
-bash mcp/podman-proxy/scripts/install.sh --sudo
+bash scripts/install.sh --sudo
 
-# 3. MCP registration — already in opencode.json (V2 mcp.servers, protocol "legacy"); opencode hot-reloads it
+# 3. MCP registration — already in the global config
+#    (~/.config/opencode/opencode.json, V2 mcp.servers, protocol "legacy",
+#     absolute script path); opencode hot-reloads it
 opencode mcp list                                    # → podman-proxy: connected
 
 # 4. verification
@@ -685,7 +695,7 @@ Pod services behind the proxy: containers in a pod register DNS under the
 recreate it attached to a shared network (e.g. `--network web_net`, named
 volumes preserve state) and route `<pod>:<port>`.
 
-Uninstall: `bash mcp/podman-proxy/scripts/install.sh --uninstall` (removes the
+Uninstall: `cd ../podman-proxy && bash scripts/install.sh --uninstall` (removes the
 sudoers rule + helper; sites and hosts entries persist; caddy is left running as
 shared infrastructure).
 ## 12. Memorilla compression service (optional compressor, issue #49) — CPU build, **disabled by default**
@@ -695,7 +705,7 @@ arXiv:2610.21375, Apache-2.0) compresses an entire document collection into a
 fixed budget of query-dependent memory tokens for a frozen LLM. It is an
 **optional** input to prompt-bound phases: the pipeline is fully functional
 without it, and it is **disabled by default** (service off, no MCP entry in
-`opencode.json`, `MEMORILLA_URL` unset → research synthesis uses the normal LLM
+`~/.config/opencode/opencode.json`, `MEMORILLA_URL` unset → research synthesis uses the normal LLM
 path). Enable/disable steps are in [`docs/07`](07_Memorilla_Integration.md) §8;
 the commands below show how to turn it on when you want it. It ships **no
 HTTP or MCP server**, so this repo adds a thin wrapper
@@ -719,8 +729,8 @@ curl -s -X POST http://127.0.0.1:8898/mcp \                   # MCP handshake
 ```
 
 MCP tools (same capabilities as the REST surface): `memorilla_compress`,
-`memorilla_answer`, `memorilla_health`. Register in `opencode.json` (already
-done, env-driven like the Hindsight server):
+`memorilla_answer`, `memorilla_health`. Register in `~/.config/opencode/opencode.json`
+(already done when enabled, env-driven like the Hindsight server):
 
 ```bash
 export MEMORILLA_MCP_URL="http://127.0.0.1:8898/mcp"     # separate MCP port; no trailing slash

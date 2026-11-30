@@ -68,7 +68,7 @@ Hindsight recall ──▶│  Memorilla compression service (container/memorill
                                     │
        ┌────────────────────────────┼──────────────────────────────┐
        ▼                            ▼                              ▼
- src/pipeline/memorilla.py   opencode.json "memorilla"      docs/INSTALL_GUIDE §12
+ src/pipeline/memorilla.py   global opencode.json "memorilla"      docs/INSTALL_GUIDE §12
  (research synthesizer)      remote MCP, env-driven          deployment runbook
 ```
 
@@ -212,7 +212,7 @@ durable memory bank remains Hindsight.
 | Signal | Disabled (default) | Effect |
 |---|---|---|
 | `memorilla.service` (Quadlet) | disabled, not running, no wants-symlink → does not start at login | `:8899`/`:8898` refuse connections |
-| `opencode.json` | no `memorilla` MCP entry | sessions never wait on a dead endpoint |
+| `opencode.json` (global, `~/.config/opencode/opencode.json`) | no `memorilla` MCP entry | sessions never wait on a dead endpoint |
 | `MEMORILLA_URL` | not set anywhere | `research_node.default_synthesizer()` selects the LLM path — byte-identical to pre-#49 behaviour |
 | `memorilla-models` volume | **kept** (24 GB) | re-enabling needs no re-download |
 | Quadlet unit + code + docs | **kept** | re-enabling is a two-command change |
@@ -224,8 +224,9 @@ systemctl --user enable --now memorilla.service        # Quadlet: web_net, :8899
 curl -s http://127.0.0.1:8899/health                   # expect {"status":"ok",...}
 # 1) pipeline (Phase 2 research synthesis):
 export MEMORILLA_URL="http://127.0.0.1:8899"
-# 2) agent sessions: re-add the "memorilla" remote server to opencode.json (§4) and
-#    restart the OpenCode service (new env vars only reach it after a restart)
+# 2) agent sessions: re-add the "memorilla" remote server to the global config
+#    (~/.config/opencode/opencode.json, §4) and restart the OpenCode service
+#    (new env vars only reach it after a restart)
 ```
 
 ### Disable
@@ -233,7 +234,7 @@ export MEMORILLA_URL="http://127.0.0.1:8899"
 ```bash
 systemctl --user disable --now memorilla.service
 unset MEMORILLA_URL                                   # or remove it from the environment
-# remove the "memorilla" entry from opencode.json; the config hot-reload drops the tools
+# remove the "memorilla" entry from ~/.config/opencode/opencode.json; the hot-reload drops the tools
 ```
 
 In either state the contract is the same: fail-closed. With `MEMORILLA_URL` set but the

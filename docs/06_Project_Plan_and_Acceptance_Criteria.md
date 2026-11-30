@@ -124,8 +124,10 @@ K8s secret `sci-pipeline-secrets` in namespace `sci-pipeline` with keys `HINDSIG
 
 ### A8. MCP servers (Hindsight + GitHub) — *INFRA-8* **[LAB]**
 **Acceptance criteria**
-- `opencode.json` declares both MCP servers (hindsight, github) with env-var secrets (no inline secrets):
-  `python -c "import json;c=json.load(open('opencode.json'))['mcp'];assert {'hindsight','github'}<=set(c)"` → exit 0.
+- The **global** MCP config declares both servers (hindsight, github) with env-var secrets (no inline secrets) — promoted to global on 2026-11-30 so every project shares them:
+  `python -c "import json;c=json.load(open('$HOME/.config/opencode/opencode.json'))['mcp']['servers'];assert {'hindsight','github'}<=set(c)"` → exit 0.
+- The project `opencode.json` declares **no** MCP servers (plugins only):
+  `python -c "import json;c=json.load(open('opencode.json'));assert 'mcp' not in c"` → exit 0.
 - Live reachability **[LAB]**: OpenCode lists both MCP tools for a fresh session
   (e.g., `opencode run --print-logs ...` / MCP health check per OpenCode docs; record exact command + output).
 - Hindsight memory round-trip **[LAB]**: recall for `bank_id=sci-pipeline` returns HTTP 200 and a

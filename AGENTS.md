@@ -42,7 +42,8 @@ criteria in [`docs/06_Project_Plan_and_Acceptance_Criteria.md`](docs/06_Project_
 | End-to-end dispatch | Verified: fresh worktree from `main` → pre-flight **CORRECT_RED** → offline Podman verify RED → implemented → verify **GREEN** → broken impl classified `NUMERICAL_INVARIANT` → gate tampering detected. Remaining boundary: `opencode run` implement step needs LLM credentials |
 | Sandbox image | Builds locally (`podman build -f container/Containerfile.agent`); verified running the full gate suite in a pod (needs `chcon` on SELinux hosts, see `docs/SANDBOX_README.md`) |
 | Hindsight | Client + env contract implemented (#18); **REST paths verified against live v1.3.0 and found wrong** (`/v1/default/banks/…`, see docs/INSTALL_GUIDE §6) — client fix pending (#18). **Memory store moved to external shared Postgres 2026-11-29 (#47)** — the embedded pg0 store lived in the container layer and was lost on any container recreate. **Harness plugin added 2026-11-29** (`.opencode/plugins/hindsight/`): recall-on-prompt injection, idle auto-retain, `hindsight_recall`/`hindsight_retain` tools — fail-safe with a circuit breaker, see docs/INSTALL_GUIDE §7.1 |
-| Memorilla | **Optional compressor, disabled by default.** Integration live-verified 2026-11-29 (REST `:8899`, MCP `:8898` + proxy, `/v1/compress` 73.5 s), then disabled: `memorilla.service` off, no MCP entry in `opencode.json`, `MEMORILLA_URL` unset (pipeline unchanged from pre-#49). Enable/disable: `docs/07` §8 (#49) |
+| Memorilla | **Optional compressor, disabled by default.** Integration live-verified 2026-11-29 (REST `:8899`, MCP `:8898` + proxy, `/v1/compress` 73.5 s), then disabled: `memorilla.service` off, no MCP entry in the global OpenCode config, `MEMORILLA_URL` unset (pipeline unchanged from pre-#49). Enable/disable: `docs/07` §8 (#49) |
+| MCP servers | **Global since 2026-11-30**: `browse`, `github`, `hindsight` and `podman-proxy` are registered in `~/.config/opencode/opencode.json` (absolute script paths, `{env:...}` secrets, `protocol: "legacy"` for stdio) so they work in every project, not just this repo. Verified with `opencode mcp list` from the repo, `$HOME` and `/tmp`. Since 2026-11-30 `podman-proxy` runs from the **standalone sibling repo** `../podman-proxy` (issue #45 moved out of `mcp/`); the project `opencode.json` registers only the pipeline plugins |
 | Lab-mode plan-only | `run_pipeline --plan-only --brief-json <file>` runs deterministically and emits validated artifacts (#22) |
 | Task decomposition | **Deterministic brief → N-task DAG**: one task per `methodology_step`, per `dataset_schema`, per equation, + an integration node; provenance in `derived_from`; disjoint file ownership; per-task verify selection (PR #57, merged) |
 | Deferred orchestration | **Deferred to a later phase** (user decision 2026-11-29, `docs/08` §10 + `docs/06` Phase G): parallel dispatch; GitHub Projects v2 automation. Do not start them without an explicit decision |
@@ -105,8 +106,8 @@ agentic-workflow-tool/
 ├── container/
 │   ├── Containerfile.agent         # sandbox image (Python 3.11 + scientific stack + Node/OpenCode)
 │   └── sandbox-pod.yaml            # unified OCI pod manifest (podman play kube / kubectl)
-├── mcp/
-│   └── podman-proxy/               # MCP server: name-based Caddy routes + /etc/hosts mgmt (issue #45)
+├── mcp/                            # (removed 2026-11-30 — podman-proxy is now a standalone repo)
+│                                   #   sibling project: ../podman-proxy (own repo, own tests + CI)
 ├── k8s/hindsight.yaml              # Hindsight memory service (namespace sci-pipeline)
 ├── scripts/
 │   ├── gates/verify_task.sh        # deterministic one-shot gate runner per task
@@ -121,7 +122,7 @@ agentic-workflow-tool/
 └── 05_Pipeline_Task_Tracker.xlsx
 ```
 
-`*` `opencode.json` is required by issue #14 (plugin/MCP registration).
+`*` `opencode.json` is required by issue #14 — it registers the pipeline plugins only; MCP servers (`browse`, `github`, `hindsight`, `podman-proxy`) live in the global `~/.config/opencode/opencode.json` (`podman-proxy`'s source: standalone repo `../podman-proxy`).
 
 ---
 
@@ -233,7 +234,7 @@ sandbox image build, `opencode.json`, GitHub settings — several passed on the 
 | `tests/gates/**` | deterministic gates | **No** |
 | `src/**` | implementation & orchestration | Yes |
 | `container/**`, `k8s/**`, `scripts/**` | sandbox + deploy | Yes |
-| `mcp/podman-proxy/**` | local-lab MCP: Caddy site routes + hosts-file entries (`.home.arpa`) | Yes |
+| `../podman-proxy/**` | local-lab MCP (Caddy site routes + hosts-file entries, `.home.arpa`) — **standalone repo since 2026-11-30**, not tracked here | Yes (in its own repo) |
 | `docs/06_Project_Plan_and_Acceptance_Criteria.md` | the plan + acceptance criteria | Yes (keep current) |
 | `pyproject.toml`, `package.json`, `tsconfig.json` | deps/tooling | Yes |
 

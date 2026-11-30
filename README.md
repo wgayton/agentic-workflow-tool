@@ -168,7 +168,7 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
   GitHub Projects v2 sync are the next slices (`docs/06` Phase G).
 - **Open boundaries:** `opencode run` (the implement step) needs LLM credentials; Hindsight REST
   paths need verification against a live deployment; in-pod MCP servers run host-side via
-  `opencode.json`.
+  the global OpenCode MCP config (`~/.config/opencode/opencode.json`).
 - **Tracking:** [Project board](https://github.com/users/wgayton/projects/3) with fields
   *Pipeline Phase / Gate Status / Retry Count / Worktree Branch*; work organized under epic
   [#12](https://github.com/wgayton/agentic-workflow-tool/issues/12).
@@ -192,6 +192,13 @@ returning a Pandera-validated `trajectory_output` DataFrame (`time`, `state_a`, 
 ├── .opencode/plugins/       # gate-guard.ts lifecycle hook · hindsight/ memory plugin
 ├── pyproject.toml · package.json · tsconfig.json · opencode.json*
 └── 05_Pipeline_Task_Tracker.xlsx
+```
+
+`*` `opencode.json` registers the pipeline plugins only; the MCP servers
+(`browse`, `github`, `hindsight`, `podman-proxy`) are global —
+`~/.config/opencode/opencode.json` (`podman-proxy`'s source lives in the
+standalone sibling repo `../podman-proxy`, extracted from the former
+`mcp/podman-proxy/` directory on 2026-11-30).
 ```
 
 ## Contributing
